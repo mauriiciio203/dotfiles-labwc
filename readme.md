@@ -75,6 +75,29 @@ doas make install
 cd -
 rm -rf /tmp/cava
 ```
+habilita `cava` (compilándolo desde su repositorio oficial en unos segundos):
+
+mkdir -p "$HOME/.config/cava"
+cat << 'EOF' > "$HOME/.config/cava/config"
+[general]
+framerate = 60
+bars = 0
+bar_width = 1
+bar_spacing = 0
+autosens = 1
+
+[input]
+method = pipewire
+source = auto
+
+[output]
+method = ncurses
+channels = stereo
+mono_option = average
+
+[color]
+foreground = 'white'
+EOF
 
 Instala **Xanh Mono** para que funcione en el selector `Super + Shift + B`:
 
