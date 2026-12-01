@@ -77,6 +77,7 @@ rm -rf /tmp/cava
 ```
 habilita `cava` (compilándolo desde su repositorio oficial en unos segundos):
 
+```sh
 mkdir -p "$HOME/.config/cava"
 cat << 'EOF' > "$HOME/.config/cava/config"
 [general]
@@ -97,6 +98,8 @@ mono_option = average
 
 [color]
 foreground = 'white'
+EOF
+```
 EOF
 
 Instala **Xanh Mono** para que funcione en el selector `Super + Shift + B`:
