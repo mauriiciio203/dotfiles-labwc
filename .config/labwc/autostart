@@ -1,22 +1,22 @@
 #!/bin/sh
-
-export XDG_RUNTIME_DIR="/run/user/$(id -u)"
-
-# Iniciar sesión D-Bus si no existe
-if [ -z "$DBUS_SESSION_BUS_ADDRESS" ]; then
-    eval $(dbus-launch --sh-syntax)
+bin="$HOME/.local/bin"
+if command -v dbus-update-activation-environment >/dev/null && [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+    dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP >/dev/null 2>&1 || :
 fi
-
-# Iniciar servidor de audio PipeWire en orden
-pipewire >/dev/null 2>&1 &
-sleep 1
-wireplumber >/dev/null 2>&1 &
-pipewire-pulse >/dev/null 2>&1 &
-
-# Portales para captura de pantalla (OBS)
-/usr/libexec/xdg-desktop-portal-wlr >/dev/null 2>&1 &
-/usr/libexec/xdg-desktop-portal -r >/dev/null 2>&1 &
-
-# Restaurar tema Pywal y fondo de pantalla
-wal -R -n -q 2>/dev/null || true
-swaybg -i "/home/eniplax/Pictures/Wallpapers/europeana-SMMPyqhvRUY-unsplash.jpg" -m fill >/dev/null 2>&1 &
+# En equipos donde la sesión no inicia PipeWire, usa su lanzador sin bloquear Labwc.
+if command -v pipewire >/dev/null && ! pgrep -u "$(id -u)" -x pipewire >/dev/null; then
+    if command -v pipewire-launcher >/dev/null; then pipewire-launcher &
+    else
+        pipewire &
+        command -v wireplumber >/dev/null && wireplumber &
+        command -v pipewire-pulse >/dev/null && pipewire-pulse &
+    fi
+fi
+"$bin/fuente-aplicar" --no-reload
+"$HOME/.config/labwc/wallpaper-selector.sh" --restore
+"$bin/wal-waybar"
+# BEGIN labwc-infinite
+if [ -x "$bin/labwc-infinite" ] && [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+    "$bin/labwc-infinite" daemon > "$XDG_RUNTIME_DIR/labwc-infinite.log" 2>&1 &
+fi
+# END labwc-infinite

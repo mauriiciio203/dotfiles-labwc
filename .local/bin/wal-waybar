@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+src="$HOME/.cache/wal/colors-waybar.css"
+dest="$HOME/.config/waybar/colors.css"
+if [ -s "$src" ] && ! cmp -s "$src" "$dest"; then
+    tmp=$(mktemp "$dest.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    cat "$src" > "$tmp"
+    mv -f "$tmp" "$dest"
+fi
+[ "${1:-}" != --no-reload ] || exit 0
+exec "$HOME/.local/bin/bar-aplicar"

@@ -1,0 +1,27 @@
+#!/bin/sh
+# Gestiona solo procesos iniciados por Poemwc en esta sesión.
+set -eu
+[ -n "${XDG_RUNTIME_DIR:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ] || exit 0
+state="$XDG_RUNTIME_DIR/poemwc-${WAYLAND_DISPLAY##*/}"
+umask 077
+mkdir -p "$state"
+name=$1; shift
+case "$name" in waybar|swaybg) ;; *) exit 2;; esac
+exec 9>"$state/$name.lock"
+flock 9
+pidfile="$state/$name.pid"
+if [ -f "$pidfile" ] && IFS=' ' read -r pid birth < "$pidfile"; then
+    case "$pid" in ''|*[!0-9]*) ;; *)
+        if [ -n "$birth" ] && [ "$(awk '{print $22}' "/proc/$pid/stat" 2>/dev/null || :)" = "$birth" ]; then
+            kill "$pid" 2>/dev/null || :
+        fi;;
+    esac
+fi
+rm -f "$pidfile"
+[ "$#" -gt 0 ] || exit 0
+command -v "$name" >/dev/null || exit 1
+nohup "$name" "$@" 9>&- < /dev/null > "$state/$name.log" 2>&1 &
+pid=$!
+if birth=$(awk '{print $22}' "/proc/$pid/stat" 2>/dev/null); then
+    printf '%s %s\n' "$pid" "$birth" > "$pidfile"
+fi

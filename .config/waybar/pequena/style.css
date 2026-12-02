@@ -1,0 +1,7 @@
+@import "../base.css";
+
+window#waybar.pequena .modules-center {
+    background-color: @wal_bg;
+    border: 1px solid @wal_border;
+}
+.modules-center label { padding: 0 4px; }

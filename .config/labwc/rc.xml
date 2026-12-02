@@ -22,10 +22,14 @@
   <theme>
     <name>sin-bordes</name>
     <cornerRadius>0</cornerRadius>
+    <keepBorder>yes</keepBorder>
+    <maximizedDecoration>none</maximizedDecoration>
   </theme>
 
   <windowRules>
-    <windowRule identifier="*" serverDecoration="no" />
+    <windowRule identifier="*" type="normal" serverDecoration="yes">
+      <action name="SetDecorations" decorations="border" forceSSD="yes" />
+    </windowRule>
   </windowRules>
 
   <keyboard>
@@ -60,7 +64,7 @@
 
     <!-- Lanzar selector de wallpapers dentro de Foot con Super + W -->
     <keybind key="W-w">
-      <action name="Execute" command="foot -e sh /home/eniplax/.config/labwc/wallpaper-selector.sh" />
+      <action name="Execute"><command>sh -c 'exec foot -e "$HOME/.config/labwc/wallpaper-selector.sh"'</command></action>
     </keybind>
 
     <!-- Cambiar entre Workspaces con Super + 1, 2, 3, 4 -->
@@ -88,11 +92,8 @@
     <keybind key="W-n">
       <action name="Execute" command="foot -e nmtui" />
     </keybind>
-<keybind key="W-n">
-  <action name="Execute" command="foot -e nmtui" />
-</keybind>
 <keybind key="W-m">
-  <action name="Execute" command="/home/eniplax/.config/labwc/power-menu.sh" />
+  <action name="Execute"><command>sh -c 'exec "$HOME/.config/labwc/power-menu.sh"'</command></action>
 </keybind>
 <keybind key="XF86AudioRaiseVolume">
   <action name="Execute" command="wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+" />
@@ -103,5 +104,26 @@
 <keybind key="XF86AudioMute">
   <action name="Execute" command="wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle" />
 </keybind>
+    <keybind key="W-b">
+  <action name="Execute">
+    <command>sh -c 'exec "$HOME/.local/bin/bar-selector"'</command>
+  </action>
+</keybind>
+  <keybind key="W-S-b">
+    <action name="Execute">
+      <command>sh -c 'exec "$HOME/.local/bin/fuente-selector"'</command>
+    </action>
+  </keybind>
+    <keybind key="W-C-equal"><action name="ZoomIn" /></keybind>
+    <keybind key="W-C-minus"><action name="ZoomOut" /></keybind>
+    <keybind key="W-C-0"><action name="ToggleMagnify" /></keybind>
   </keyboard>
+  <magnifier><width>-1</width><height>-1</height><increment>0.15</increment></magnifier>
+  <mouse>
+    <default />
+    <context name="Frame">
+      <mousebind button="W-Left" action="Drag"><action name="Move" /></mousebind>
+      <mousebind button="W-Right" action="Drag"><action name="Resize" /></mousebind>
+    </context>
+  </mouse>
 </labwc_config>

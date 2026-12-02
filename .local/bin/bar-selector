@@ -1,0 +1,15 @@
+#!/bin/sh
+opcion=$(printf "Barra pequeña\nBarra larga\nOcultar barra" | fuzzel --dmenu --prompt "Barra > ")
+
+case "$opcion" in
+    "Barra pequeña")
+        exec "$HOME/.local/bin/bar-pequena"
+        ;;
+    "Barra larga")
+        exec "$HOME/.local/bin/bar-larga"
+        ;;
+    "Ocultar barra")
+        echo "oculta" > ~/.config/waybar/estado
+        ~/.local/bin/bar-aplicar
+        ;;
+esac

@@ -1,6 +1,6 @@
 # Poemwc Alpine linux dotfiles o "cualquier otra distro"
 
-Configuración ligera y minimalista basada en el compositor **Labwc** para Wayland, diseñada específicamente para entornos en **Alpine Linux** y compatible con otras distribuciones (**Arch Linux**, **Void Linux** y **NixOS**), optimizada con `waybar`, `fuzzel`, `foot`, `swaybg`, `pywal`, tematización limpia sin bordes y soporte para **Infinite Desktop** (`labwc-infinite`).
+Configuración ligera y minimalista basada en el compositor **Labwc** para Wayland, diseñada específicamente para entornos en **Alpine Linux** y compatible con otras distribuciones (**Arch Linux**, **Void Linux** y **NixOS**), optimizada con `waybar`, `fuzzel`, `foot`, `swaybg`, `pywal`, tematización cuadrada con marco fino sin barra de título y soporte para **Infinite Desktop** (`labwc-infinite`).
 
 ## 🚀 Características
 
@@ -53,11 +53,10 @@ doas addgroup "$USER" video
 doas addgroup "$USER" input
 ```
 
-Instala `pywal` mediante `pip` y enlázalo en `/usr/local/bin/wal`:
+Instala `pywal` en tu usuario:
 
 ```sh
 python3 -m pip install --user --break-system-packages pywal
-doas ln -sf "$HOME/.local/bin/wal" /usr/local/bin/wal
 ```
 
 Instala `pfetch` en `/usr/local/bin/pfetch`:
@@ -195,11 +194,10 @@ sudo ln -sf /usr/share/alsa/alsa.conf.d/50-pipewire.conf /etc/alsa/conf.d/
 sudo ln -sf /usr/share/alsa/alsa.conf.d/99-pipewire-default.conf /etc/alsa/conf.d/
 ```
 
-Instala `pywal` con `pip` y enlázalo en `/usr/local/bin/wal`:
+Instala `pywal` en tu usuario:
 
 ```sh
 python3 -m pip install --user --break-system-packages pywal
-sudo ln -sf "$HOME/.local/bin/wal" /usr/local/bin/wal
 ```
 
 Instala **Xanh Mono** para que funcione en el selector `Super + Shift + B`:
@@ -296,84 +294,36 @@ sudo nixos-rebuild switch
 
 ---
 
-## 🛠️ Instalación de los Dotfiles
+## Instalación y prueba
+
+Labwc **0.9.2 o posterior**. Con Infinite Desktop, también Cargo/Rust **1.75 o posterior** y un enlazador C. El instalador usa `HOME` con las rutas XDG por defecto, no toca `/etc`, no necesita root y no cambia permisos de apagado. Si tu configuración es un árbol de enlaces administrado por Home Manager, integra los archivos allí en vez de ejecutar este instalador encima.
 
 ```sh
-# 1. Clona el repositorio en tu equipo
 git clone https://github.com/mauriiciio203/dotfiles-labwc.git
 cd dotfiles-labwc
-
-# 2. Dale permisos de ejecución al script instalador
-chmod +x install.sh
-
-# 3. Ejecuta el instalador (adapta automáticamente rutas, paleta inicial y permisos)
-./install.sh
+cargo test --locked --manifest-path labwc-infinite/Cargo.toml
+sh install.sh --with-infinite
 ```
 
-IMPORTANTE: AL FINAL UTILIZA ESTE COMANDO PARA REINICIAR TODA LA CONFIGURACIÓN DE LABWC:
+Guarda el **ID de copia** que imprime el instalador. Cierra sesión y vuelve a entrar: recargar Labwc no vuelve a ejecutar `autostart`. El instalador reemplaza los archivos administrados, pero guarda una copia de cada archivo previo, conserva la preferencia de barra/fuente y respeta la configuración existente del demonio. `sh install.sh --without-infinite` instala los dotfiles sin arrancar el demonio ni asignar sus atajos. Para volver a tu instalación previa: `sh install.sh --restore ID`; después vuelve a iniciar sesión. Hazlo solo con la copia correspondiente a esta instalación.
 
-```sh
-labwc --reconfigure
-```
+Los módulos de Waybar se editan por separado en `~/.config/waybar/modules.json`; cada perfil mantiene su JSON y CSS. El alto es un mínimo sujeto a GTK; `bar-aplicar` calcula el tamaño de fuente como dos tercios del alto configurado, con 8 px como mínimo (17 px para los 26 px de serie). No se usan márgenes laterales fijos para centrar la barra pequeña.
 
-> **Compatibilidad entre distros:** El instalador detecta automáticamente tu `$HOME` y `$USER`, actualiza todas las rutas internas, asegura que exista una paleta inicial de `pywal` en `~/.cache/wal/` para que `foot` y `waybar` no fallen al abrir, y deja lista la barra. Si en tu distro los portales (`xdg-desktop-portal-wlr`) o el `polkit-agent` están en `/usr/lib/` en lugar de `/usr/libexec/`, ajusta esas dos líneas en `~/.config/labwc/autostart` si es necesario.
-
----
-
-## ♾️ Instalación y Aplicación de Infinite Desktop (`labwc-infinite`)
-
-Una vez instalados los dotfiles y habiendo añadido tu usuario al grupo `input` (si acabas de agregarte a `input`, **cierra e inicia sesión** antes de arrancarlo para que tome permisos sobre `/dev/input`), compila e instala `labwc-infinite` desde la carpeta del repositorio `dotfiles-labwc`:
-
-### En Alpine, Arch, Void y NixOS
-
-```sh
-# 1. Extrae el código fuente de labwc-infinite
-mkdir -p /tmp/labwc-infinite-src
-tar -xzvf labwc-infinite.tar.gz -C /tmp/labwc-infinite-src
-
-# 2. Compila e instala el demonio y los atajos en rc.xml / autostart
-cd /tmp/labwc-infinite-src/labwc-infinite
-chmod +x install.sh
-./install.sh
-
-# 3. Recarga labwc para activar los atajos virtuales
-labwc --reconfigure
-```
-
-> **¿Cómo funciona?** `labwc-infinite` lee el touchpad y el ratón desde `/dev/input` y envía teclas virtuales `F13–F32` mediante el protocolo Wayland de teclado virtual, enlazadas en `~/.config/labwc/rc.xml` a acciones `ForEach + MoveRelative`. El instalador guarda respaldos `.bak-infinite` antes de editar `rc.xml` y `autostart`.
-
-### Desinstalar Infinite Desktop
-
-Si en algún momento deseas quitar `labwc-infinite` y limpiar sus bloques de `rc.xml` y `autostart`:
-
-```sh
-cd /tmp/labwc-infinite-src/labwc-infinite
-./install.sh --uninstall
-labwc --reconfigure
-```
-
----
-
-## ⌨️ Uso y Atajos de Teclado (Keybindings)
-
-### Entorno General
+## Atajos
 
 | Atajo | Acción |
-| :--- | :--- |
-| `Super` + `D` | Abre el lanzador de aplicaciones **Fuzzel**. |
-| `Super` + `W` | Lanza el selector dinámico de fondos de pantalla. |
-| `Super` + `B` | Abre el selector de **Waybar** (`Barra pequeña`, `Barra larga`, `Ocultar barra`). |
-| `Super` + `Shift` + `B` | Abre el selector global de **Fuentes** (`JetBrains Mono`, `Xanh Mono Italic`, `EB Garamond`). |
-| `Super` + `M` | Abre el **Menú de Energía**. |
-| `Super` + `N` | Abre el gestor de red (`nmtui`). |
-| `Super` + `Enter` | Abre la terminal **Foot**. |
+| --- | --- |
+| `Super` + clic izquierdo y arrastrar | Mueve solo la ventana. |
+| `Super` + clic derecho y arrastrar | Redimensiona solo la ventana. |
+| `Super` + tres dedos | Desplaza las ventanas flotantes del escritorio actual. |
+| `Super` + `J` | Alterna el modo infinito. Activo: tres dedos sin `Super`, o arrastra el fondo vacío con el ratón. |
+| `Super` + `H` | Deshace el desplazamiento acumulado. Úsalo en el mismo escritorio antes de cambiar al siguiente. |
+| `Super` + `Ctrl` + `=` / `-` | Amplía o reduce con la lupa de pantalla completa de Labwc. No cambia la escala del escritorio ni implementa pellizco. |
+| `Super` + `Ctrl` + `0` | Alterna la lupa. |
+| `Super` + `Enter` / `D` / `W` | Foot / Fuzzel / fondos. |
+| `Super` + `B` / `Shift+B` | Perfil de Waybar / selector de fuente. |
+| `Super` + `M` / `N` | Energía / gestor de red. |
 
-### Infinite Desktop (`labwc-infinite`)
+Los marcos de 2 px son para ventanas normales administradas por Labwc; no se dibujan alrededor de pestañas internas de una aplicación. Las decoraciones propias de cada app y las ventanas a pantalla completa pueden comportarse distinto.
 
-| Atajo / Gesto | Acción |
-| :--- | :--- |
-| `Super` + `2 o 3 dedos` (touchpad) | Desplaza todas las ventanas del escritorio actual con inercia. |
-| `Super` + `Clic izquierdo y arrastrar` | Desplaza todas las ventanas con el ratón e inercia. |
-| `Super` + `J` | Activa o desactiva el **modo infinito** (sin tener que mantener `Super`). |
-| `3 dedos` o `arrastrar escritorio vacío` | En **modo infinito**, desplaza las ventanas libremente. *(Opcional: añade `infinite_two_finger = yes` en `~/.config/labwc-infinite/config` para usar 2 dedos).* |
-| `Super` + `H` | Devuelve todas las ventanas a su posición original *(exacto dentro del mismo escritorio virtual)*. |
+El demonio no captura dispositivos. Los permisos de lectura sobre `/dev/input` permiten leer eventos de entrada de bajo nivel (incluido teclado); concédelos solo a una cuenta de confianza. Los touchpads que reportan tres contactos compatibles pueden hacer el gesto; el scroll de dos dedos queda a cargo de las aplicaciones. `~/.local/bin/labwc-infinite ctl status` muestra qué detectó el demonio. El log está en `$XDG_RUNTIME_DIR/labwc-infinite.log`.

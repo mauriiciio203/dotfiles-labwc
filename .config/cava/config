@@ -1,0 +1,18 @@
+[general]
+framerate = 60
+bars = 0
+bar_width = 1
+bar_spacing = 0
+autosens = 1
+
+[input]
+method = pipewire
+source = auto
+
+[output]
+method = ncurses
+channels = stereo
+mono_option = average
+
+[color]
+foreground = 'white'
