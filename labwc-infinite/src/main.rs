@@ -46,11 +46,22 @@ fn print_keybinds(minimal: bool, bin: &str) {
     println!("    <!-- Teclas virtuales internas (F13-F32) que usa el demonio para mover las ventanas -->");
     for i in 0..keys::NKEYS {
         let (dx, dy) = keys::key_delta(i);
+        let mv = format!(r#"<action name="MoveRelative" x="{dx}" y="{dy}" />"#);
+        // Las ventanas acopladas (Super + flechas) se quedan donde están: mover una ventana
+        // acoplada la desacopla y la devuelve a su posición libre anterior.
+        let body = if minimal {
+            mv
+        } else {
+            format!(r#"<action name="If"><query tiled="any" /><else>{mv}</else></action>"#)
+        };
         println!(
-            r#"    <keybind key="{}"><action name="ForEach">{query}<then><action name="MoveRelative" x="{dx}" y="{dy}" /></then></action></keybind>"#,
+            r#"    <keybind key="{}"><action name="ForEach">{query}<then>{body}</then></action></keybind>"#,
             keys::keysym_name(i)
         );
     }
+    println!("    <!-- Zoom (F33/F34): lupa de Labwc; la usan Super + pellizco y Super + rueda -->");
+    println!(r#"    <keybind key="{}"><action name="ZoomIn" /></keybind>"#, keys::keysym_name(keys::KEY_ZOOM_IN));
+    println!(r#"    <keybind key="{}"><action name="ZoomOut" /></keybind>"#, keys::keysym_name(keys::KEY_ZOOM_OUT));
     println!("    {END}");
 }
 

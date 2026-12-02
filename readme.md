@@ -6,11 +6,13 @@ Configuración ligera y minimalista basada en el compositor **Labwc** para Wayla
 
 * **Labwc**: Compositor rápido y altamente personalizable estilo Openbox con detección automática del usuario (`$USER` y `$HOME`) al instalar.
 * **Infinite Desktop (`labwc-infinite`)**: Demonio en Rust que lee directamente `/dev/input` (touchpad y ratón) y envía teclas virtuales `F13–F32` por Wayland para desplazar todas las ventanas del escritorio actual con inercia, alternar un modo infinito y regresar al origen.
+* **Zoom de pantalla**: con `Super` + pellizco de dos dedos en el touchpad o `Super` + rueda del ratón, el demonio maneja la lupa de pantalla completa de Labwc. Es una lupa: no escala ni reordena las ventanas.
+* **Centrar ventana (`Super + V`)**: coloca la ventana activa en el centro de la pantalla.
 * **Waybar Dual (`Super + B`)**: Selector interactivo en `fuzzel` para alternar entre **Barra pequeña** (bloque compacto centrado abajo), **Barra larga** (barra compacta de ancho completo abajo) u **Ocultar barra**, guardando el estado en `~/.config/waybar/estado` para mantenerlo al reiniciar o cambiar de fondo.
 * **Selector Global de Fuentes (`Super + Shift + B`)**: Menú en `fuzzel` que cambia la tipografía en `foot`, `fuzzel`, `waybar` y `fontconfig` de forma persistente entre reinicios, detectando automáticamente con `fc-list` si tienes instaladas **Xanh Mono** (Italic) o **EB Garamond**, junto con **Original (JetBrains Mono)**.
 * **Fuzzel**: Lanzador de aplicaciones y menús contextuales rápido y ligero sincronizado con `pywal`.
 * **Foot**: Emulador de terminal rápido basado en Wayland con colores dinámicos.
-* **Swaybg & Pywal (`Super + W`)**: Administrador de fondos de pantalla con generación automática de paleta y restauración al iniciar sesión.
+* **Swaybg & Pywal (`Super + W`)**: Administrador de fondos de pantalla con generación automática de paleta, que también recolorea las terminales `foot` ya abiertas, y restauración al iniciar sesión.
 * **Menú de Energía (`Super + M`)**: Script interactivo con `fuzzel` para apagar, reiniciar o cerrar sesión compatible con `loginctl`, `sudo` y `doas`.
 
 ## 📦 Dependencias Necesarias
@@ -294,9 +296,31 @@ sudo nixos-rebuild switch
 
 ---
 
-## Instalación y prueba
+## Instalación automática (recomendada)
 
-Labwc **0.9.2 o posterior**. Con Infinite Desktop, también Cargo/Rust **1.75 o posterior** y un enlazador C. El instalador usa `HOME` con las rutas XDG por defecto, no toca `/etc`, no necesita root y no cambia permisos de apagado. Si tu configuración es un árbol de enlaces administrado por Home Manager, integra los archivos allí en vez de ejecutar este instalador encima.
+```sh
+git clone https://github.com/mauriiciio203/dotfiles-labwc.git
+cd dotfiles-labwc
+sh install.sh
+```
+
+Sin opciones, `install.sh` hace una instalación completa en este orden:
+
+1. Detecta tu distribución (**Alpine**, **Arch** y derivadas, **Void**; en **NixOS** solo instala los dotfiles y te indica la sección de `configuration.nix`).
+2. **Guarda tu red** en `~/.local/state/poemwc/network/ID` (perfiles de NetworkManager, `wpa_supplicant.conf`, `interfaces`, `resolv.conf` y el estado de las interfaces) antes de tocar nada.
+3. Instala las dependencias, **sin activar ni reiniciar servicios de red**: paquetes oficiales, `pywal` y `pfetch`, la fuente Xanh Mono y `cava` (en Alpine lo compila si no está en los repositorios).
+4. Instala los dotfiles (con copia reversible, ver más abajo), la configuración de `cava` y compila `labwc-infinite`.
+5. **Al final**: grupos `audio`, `video` e `input`, servicios de D-Bus y audio, y por último la red.
+
+Para no dejarte sin conexión, la red se trata así: si NetworkManager ya está activo no se reinicia; si no hay conexión se activa y se inicia; si ya tienes conexión con otro gestor **no se activa** y el instalador te muestra el comando exacto para hacerlo cuando quieras (o repite con `--enable-network`). Si algo falla, abre `nmtui` con `Super + N`, o devuelve tu configuración con `sh install.sh --restore-net ID`. El instalador no convierte perfiles de un gestor de red a otro: solo los respalda.
+
+Opciones: `--no-deps` (no instala paquetes), `--no-system` (no toca grupos ni servicios), `--enable-network`, `--without-infinite`.
+
+El instalador pide `doas` o `sudo` solo para paquetes, grupos y servicios. No lo ejecutes como root.
+
+## Instalación y prueba (solo dotfiles)
+
+Labwc **0.9.2 o posterior**. Con Infinite Desktop, también Cargo/Rust **1.75 o posterior** y un enlazador C. `sh install.sh --with-infinite` o `--without-infinite` instalan solo los dotfiles: usan `HOME` con las rutas XDG por defecto, no tocan `/etc`, no necesitan root y no cambian permisos de apagado. Si tu configuración es un árbol de enlaces administrado por Home Manager, integra los archivos allí en vez de ejecutar este instalador encima.
 
 ```sh
 git clone https://github.com/mauriiciio203/dotfiles-labwc.git
@@ -317,8 +341,11 @@ Los módulos de Waybar se editan por separado en `~/.config/waybar/modules.json`
 | `Super` + clic derecho y arrastrar | Redimensiona solo la ventana. |
 | `Super` + tres dedos | Desplaza las ventanas flotantes del escritorio actual. |
 | `Super` + `J` | Alterna el modo infinito. Activo: tres dedos sin `Super`, o arrastra el fondo vacío con el ratón. |
-| `Super` + `H` | Deshace el desplazamiento acumulado. Úsalo en el mismo escritorio antes de cambiar al siguiente. |
-| `Super` + `Ctrl` + `=` / `-` | Amplía o reduce con la lupa de pantalla completa de Labwc. No cambia la escala del escritorio ni implementa pellizco. |
+| `Super` + `H` | Deshace el desplazamiento acumulado. Úsalo en el mismo escritorio antes de cambiar al siguiente. Las ventanas acopladas con `Super` + flechas no se mueven con el escritorio infinito. |
+| `Super` + `Ctrl` + `=` / `-` | Amplía o reduce con la lupa de pantalla completa de Labwc. |
+| `Super` + pellizco de dos dedos | Acerca o aleja con la misma lupa (requiere `labwc-infinite`). |
+| `Super` + rueda del ratón | Acerca (arriba) o aleja (abajo) con la lupa. |
+| `Super` + `V` | Centra la ventana activa. |
 | `Super` + `Ctrl` + `0` | Alterna la lupa. |
 | `Super` + `Enter` / `D` / `W` | Foot / Fuzzel / fondos. |
 | `Super` + `B` / `Shift+B` | Perfil de Waybar / selector de fuente. |

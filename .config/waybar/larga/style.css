@@ -2,6 +2,6 @@
 
 window#waybar.larga > box {
     background-color: @wal_bg;
-    border: 1px solid @wal_border;
+    border: 2px solid @wal_border;
 }
 .modules-center label { padding: 0 5px; }

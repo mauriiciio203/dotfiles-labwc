@@ -17,7 +17,7 @@ image=$(find "$dir" -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpe
 [ -f "$image" ] || exit 0
 export PATH="$bin:$PATH"
 if command -v wal >/dev/null; then
-    wal -n -q -s -t -i "$image"
+    wal -n -q -t -i "$image"
     if [ -s "$cache/colors-fuzzel.ini" ]; then
         # Conserva la fuente y la geometría; reemplaza solo [colors].
         f="$HOME/.config/fuzzel/fuzzel.ini"

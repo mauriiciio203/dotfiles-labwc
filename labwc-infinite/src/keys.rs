@@ -8,6 +8,11 @@
 pub const SIZES: [i32; 5] = [1, 4, 16, 64, 256];
 pub const NDIRS: usize = 4; // 0=izq 1=der 2=arriba 3=abajo
 pub const NKEYS: usize = NDIRS * SIZES.len();
+/// Teclas virtuales de zoom (F33 = acercar, F34 = alejar), tras las de movimiento.
+pub const KEY_ZOOM_IN: usize = NKEYS;
+pub const KEY_ZOOM_OUT: usize = NKEYS + 1;
+/// Total de teclas del keymap virtual.
+pub const TOTAL_KEYS: usize = NKEYS + 2;
 /// Máximo de píxeles por eje y por "tick".
 pub const MAX_PER_TICK: i32 = 1023;
 
@@ -65,7 +70,7 @@ pub fn decompose(dx: i32, dy: i32) -> Vec<usize> {
 pub fn keymap() -> String {
     let mut codes = String::new();
     let mut syms = String::new();
-    for i in 0..NKEYS {
+    for i in 0..TOTAL_KEYS {
         let kc = evdev_code(i) + 8;
         codes.push_str(&format!("    <K{i}> = {kc};\n"));
         syms.push_str(&format!(
@@ -113,5 +118,16 @@ mod tests {
     fn keymap_has_all_keys() {
         let k = keymap();
         assert!(k.contains("F13") && k.contains("F32"));
+    }
+
+    #[test]
+    fn zoom_keys_are_distinct_and_in_keymap() {
+        assert!(KEY_ZOOM_IN >= NKEYS && KEY_ZOOM_OUT > KEY_ZOOM_IN && KEY_ZOOM_OUT < TOTAL_KEYS);
+        assert_eq!(keysym_name(KEY_ZOOM_IN), "F33");
+        assert_eq!(keysym_name(KEY_ZOOM_OUT), "F34");
+        let k = keymap();
+        assert!(k.contains("F33") && k.contains("F34"));
+        // el código evdev + 8 debe caber en el keymap (máximo 255)
+        assert!(evdev_code(KEY_ZOOM_OUT) + 8 <= 255);
     }
 }

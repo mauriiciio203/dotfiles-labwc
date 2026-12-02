@@ -114,6 +114,8 @@
       <command>sh -c 'exec "$HOME/.local/bin/fuente-selector"'</command>
     </action>
   </keybind>
+    <!-- Centrar la ventana activa con Super + V -->
+    <keybind key="W-v"><action name="AutoPlace" policy="center" /></keybind>
     <keybind key="W-C-equal"><action name="ZoomIn" /></keybind>
     <keybind key="W-C-minus"><action name="ZoomOut" /></keybind>
     <keybind key="W-C-0"><action name="ToggleMagnify" /></keybind>
