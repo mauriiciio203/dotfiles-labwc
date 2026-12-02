@@ -1,128 +1,115 @@
 #!/bin/sh
-set -e
-echo "===> Instalando configuraciones definitivas de Labwc..."
-
-TARGET_HOME="$HOME"
-TARGET_USER="${USER:-$(id -un)}"
-SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-
-mkdir -p "$TARGET_HOME/.config/labwc"
-mkdir -p "$TARGET_HOME/.config/foot"
-mkdir -p "$TARGET_HOME/.config/fuzzel"
-mkdir -p "$TARGET_HOME/.config/waybar/larga"
-mkdir -p "$TARGET_HOME/.config/waybar/pequena"
-mkdir -p "$TARGET_HOME/.config/fastfetch"
-mkdir -p "$TARGET_HOME/.config/wal/templates"
-mkdir -p "$TARGET_HOME/.config/cava"
-mkdir -p "$TARGET_HOME/.cache/wal"
-mkdir -p "$TARGET_HOME/.local/bin"
-mkdir -p "$TARGET_HOME/.local/share/themes/sin-bordes/openbox-3"
-mkdir -p "$TARGET_HOME/Pictures/Wallpapers"
-
-if [ -f "$SCRIPT_DIR/dotfiles-labwc.tar.gz" ]; then
-    tar -xzvf "$SCRIPT_DIR/dotfiles-labwc.tar.gz" -C "$TARGET_HOME/"
-    echo "===> Archivos extraídos correctamente para $TARGET_USER."
+# Instala únicamente archivos administrados por Poemwc y guarda una copia reversible.
+set -eu
+umask 077
+root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+[ "$(id -u)" -ne 0 ] || { echo 'No ejecutes el instalador como root.' >&2; exit 1; }
+[ "${XDG_CONFIG_HOME:-$HOME/.config}" = "$HOME/.config" ] &&
+[ "${XDG_CACHE_HOME:-$HOME/.cache}" = "$HOME/.cache" ] &&
+[ "${XDG_DATA_HOME:-$HOME/.local/share}" = "$HOME/.local/share" ] || {
+    echo 'Esta versión requiere las rutas XDG predeterminadas del usuario.' >&2; exit 1;
+}
+state="$HOME/.local/state/poemwc/backups"
+case "${1:-}" in
+    --restore)
+        [ "$#" -eq 2 ] || exit 2
+        case "$2" in ''|*[!a-zA-Z0-9.-]*|.*) echo 'ID de copia inválido' >&2; exit 2;; esac
+        backup="$state/$2"
+        [ -f "$backup/manifest" ] || { echo 'Copia no encontrada' >&2; exit 1; }
+        while IFS= read -r rel; do
+            case "$rel" in .config/*|.local/bin/*|.local/share/themes/*|.cache/wal/*) ;; *) exit 1;; esac
+            case "/$rel/" in */../*) exit 1;; esac
+            if [ -f "$backup/files/$rel" ] || [ -L "$backup/files/$rel" ]; then
+                mkdir -p "$HOME/${rel%/*}"
+                rm -f "$HOME/$rel"
+                cp -pP "$backup/files/$rel" "$HOME/$rel"
+            else
+                rm -f "$HOME/$rel"
+            fi
+        done < "$backup/manifest"
+        echo 'Copia restaurada. Cierra sesión y vuelve a entrar.'
+        exit 0;;
+    --with-infinite) infinite=yes;;
+    --without-infinite|"") infinite=no;;
+    *) printf '%s\n' 'Uso: sh install.sh [--with-infinite|--without-infinite|--restore ID]' >&2; exit 2;;
+esac
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+trap 'exit 1' HUP INT TERM
+cp -R "$root/.config" "$root/.local" "$stage/"
+if [ "$infinite" = yes ]; then
+    command -v "${CARGO:-cargo}" >/dev/null || { echo 'Falta Cargo.' >&2; exit 1; }
+    (cd "$root/labwc-infinite" && "${CARGO:-cargo}" build --release --locked)
+    cp "${CARGO_TARGET_DIR:-$root/labwc-infinite/target}/release/labwc-infinite" "$stage/.local/bin/labwc-infinite"
+    # Labwc no expande $HOME: delegar en sh y pasar el subcomando como argumentos.
+    bin="sh -c 'exec \"\$HOME/.local/bin/labwc-infinite\" \"\$@\"' poemwc"
+    "$stage/.local/bin/labwc-infinite" print-keybinds --bin "$bin" > "$stage/kb"
+    "$stage/.local/bin/labwc-infinite" print-mouse --fragment --bin "$bin" > "$stage/ms"
+    rc="$stage/.config/labwc/rc.xml"
+    awk -v kb="$stage/kb" -v ms="$stage/ms" '
+      /<\/keyboard>/ {while ((getline line < kb)>0) print line; close(kb)}
+      /<\/mouse>/ {while ((getline line < ms)>0) print line; close(ms)}
+      {print}' "$rc" > "$stage/rc.xml"
+    mv "$stage/rc.xml" "$rc"
+    mkdir -p "$stage/.config/labwc-infinite"
+    if [ ! -e "$HOME/.config/labwc-infinite/config" ]; then
+        "$stage/.local/bin/labwc-infinite" print-config > "$stage/.config/labwc-infinite/config"
+    fi
 else
-    echo "[!] No se encontró dotfiles-labwc.tar.gz en $SCRIPT_DIR."
-    exit 1
+    # Sin infinito no se ejecuta un binario antiguo dejado por otra instalación.
+    sed '/^# BEGIN labwc-infinite$/,/^# END labwc-infinite$/d' "$stage/.config/labwc/autostart" > "$stage/autostart"
+    mv "$stage/autostart" "$stage/.config/labwc/autostart"
+    chmod 755 "$stage/.config/labwc/autostart"
 fi
-
-# Adaptar rutas hardcodeadas solo en los archivos de los dotfiles (sin recorrer carpetas pesadas)
-for dir in \
-    "$TARGET_HOME/.config/labwc" \
-    "$TARGET_HOME/.config/foot" \
-    "$TARGET_HOME/.config/fuzzel" \
-    "$TARGET_HOME/.config/waybar" \
-    "$TARGET_HOME/.config/fastfetch" \
-    "$TARGET_HOME/.config/wal" \
-    "$TARGET_HOME/.local/bin"; do
-    if [ -d "$dir" ]; then
-        find "$dir" -maxdepth 3 -type f -exec sed -i \
-            -e "s|/home/eniplax|$TARGET_HOME|g" \
-            -e "s|/home/han|$TARGET_HOME|g" \
-            -e 's|\$HOME|'"$TARGET_HOME"'|g' {} +
+if command -v xmllint >/dev/null; then
+    xmllint --noout "$stage/.config/labwc/rc.xml" "$stage/.config/labwc/menu.xml"
+fi
+mkdir -p "$stage/.cache/wal" "$stage/.local/share/themes/sin-bordes/openbox-3"
+# No se escribe sobre una paleta del usuario. Añade únicamente el borde faltante en paletas antiguas.
+if [ ! -s "$HOME/.cache/wal/colors-foot.ini" ]; then
+    printf '[colors]\nbackground=141417\nforeground=e6e6eb\n' > "$stage/.cache/wal/colors-foot.ini"
+fi
+if [ -s "$HOME/.cache/wal/labwc-themerc" ]; then
+    awk '/^border.width:|^window\.(active|inactive)\.border\.color:|^window.border.width:/ {next} {print}' \
+        "$HOME/.cache/wal/labwc-themerc" > "$stage/.cache/wal/labwc-themerc"
+    color=$(awk -F= '/^border=[0-9a-fA-F]+$/ && length($2)==8 { print "#" substr($2,1,6); exit }' "$HOME/.cache/wal/colors-fuzzel.ini" 2>/dev/null || :)
+    [ -n "$color" ] || color='#515151'
+    printf '\nborder.width: 2\nwindow.active.border.color: %s\nwindow.inactive.border.color: %s\n' "$color" "$color" >> "$stage/.cache/wal/labwc-themerc"
+else
+    cp "$stage/.config/labwc/themerc" "$stage/.cache/wal/labwc-themerc"
+fi
+# Enlace relativo: no contiene el usuario del autor ni depende de /home/.
+ln -s ../../../../../.cache/wal/labwc-themerc "$stage/.local/share/themes/sin-bordes/openbox-3/themerc"
+# Conserva los colores actuales de Fuzzel y deja intactos sus controles y geometría.
+f="$stage/.config/fuzzel/fuzzel.ini"
+if [ -s "$HOME/.cache/wal/colors-fuzzel.ini" ] && grep -q '^\[colors\]' "$HOME/.cache/wal/colors-fuzzel.ini"; then
+    awk '/^\[colors\]/{exit} {print}' "$f" > "$stage/fuzzel"
+    sed -n '/^\[colors\]/,$p' "$HOME/.cache/wal/colors-fuzzel.ini" >> "$stage/fuzzel"
+    mv "$stage/fuzzel" "$f"
+fi
+mkdir -p "$state"
+backup=$(mktemp -d "$state/$(date +%Y%m%d-%H%M%S).XXXXXX")
+(cd "$stage" && find .config .local .cache \( -type f -o -type l \) -print | LC_ALL=C sort) > "$backup/manifest"
+# No se instalan los estados de barra/fuente, ni se tocan scripts ajenos.
+while IFS= read -r rel; do
+    target="$HOME/$rel"
+    if [ -f "$target" ] || [ -L "$target" ]; then
+        mkdir -p "$backup/files/${rel%/*}"
+        cp -pP "$target" "$backup/files/$rel"
+    elif [ -e "$target" ]; then
+        echo "No puedo reemplazar $target: no es un archivo." >&2; exit 1
     fi
-done
-
-# Asegurar que exista el estado de barra por defecto sin sobrescribir una elección previa
-[ -f "$TARGET_HOME/.config/waybar/estado" ] || printf "larga\n" > "$TARGET_HOME/.config/waybar/estado"
-
-# Garantizar que autostart llame a bar-aplicar y no lance una barra duplicada
-if [ -f "$TARGET_HOME/.config/labwc/autostart" ]; then
-    sed -i 's|.*waybar -c.*|setsid "$HOME/.local/bin/bar-aplicar" >/dev/null 2>\&1 < /dev/null \&|' "$TARGET_HOME/.config/labwc/autostart"
-fi
-
-# Configuración de cava sin separación entre barras si no existe
-if [ ! -f "$TARGET_HOME/.config/cava/config" ]; then
-    cat << 'CAVAEOF' > "$TARGET_HOME/.config/cava/config"
-[general]
-framerate = 60
-bars = 0
-bar_width = 1
-bar_spacing = 0
-autosens = 1
-
-[input]
-method = pipewire
-source = auto
-
-[output]
-method = ncurses
-channels = stereo
-mono_option = average
-
-[color]
-foreground = 'white'
-CAVAEOF
-fi
-
-# Localizar pywal
-WAL_BIN=""
-if command -v wal >/dev/null 2>&1; then
-    WAL_BIN="$(command -v wal)"
-elif [ -x "$TARGET_HOME/.local/bin/wal" ]; then
-    WAL_BIN="$TARGET_HOME/.local/bin/wal"
-fi
-
-# Generar paleta inicial si faltan archivos en ~/.cache/wal/
-if [ ! -f "$TARGET_HOME/.cache/wal/colors-foot.ini" ] || [ ! -f "$TARGET_HOME/.cache/wal/colors-waybar.css" ] || [ ! -f "$TARGET_HOME/.cache/wal/labwc-themerc" ]; then
-    IMG=$(find "$TARGET_HOME/Pictures/Wallpapers" "$TARGET_HOME/Pictures" -maxdepth 2 -type f \( -iname "*.jpg" -o -iname "*.png" -o -iname "*.jpeg" -o -iname "*.webp" \) 2>/dev/null | head -n1)
-    if [ -n "$IMG" ] && [ -n "$WAL_BIN" ]; then
-        "$WAL_BIN" -n -q -i "$IMG" || true
-    fi
-fi
-
-[ -f "$TARGET_HOME/.cache/wal/colors-foot.ini" ] || printf "[colors]\nbackground=141417\nforeground=e6e6eb\n" > "$TARGET_HOME/.cache/wal/colors-foot.ini"
-[ -f "$TARGET_HOME/.cache/wal/colors-waybar.css" ] || printf "@define-color background #141417;\n@define-color foreground #e6e6eb;\n@define-color color1 #888892;\n" > "$TARGET_HOME/.cache/wal/colors-waybar.css"
-[ -f "$TARGET_HOME/.cache/wal/labwc-themerc" ] || printf "menu.items.bg.color: #141417\nmenu.items.text.color: #e6e6eb\n" > "$TARGET_HOME/.cache/wal/labwc-themerc"
-
-# Enlazar tema del menú Labwc con la paleta dinámica de Pywal
-ln -sf "$TARGET_HOME/.cache/wal/labwc-themerc" "$TARGET_HOME/.local/share/themes/sin-bordes/openbox-3/themerc"
-
-# Permisos de ejecución
-for script in \
-    "$TARGET_HOME/.config/labwc/wallpaper-selector.sh" \
-    "$TARGET_HOME/.config/labwc/autostart" \
-    "$TARGET_HOME/.config/labwc/power-menu.sh" \
-    "$TARGET_HOME/.config/labwc/screenshot-menu.sh"; do
-    [ -f "$script" ] && chmod +x "$script"
-done
-chmod +x "$TARGET_HOME/.local/bin/"* 2>/dev/null || true
-
-# Configurar permisos de apagado/reinicio sin contraseña si no hay loginctl
-if ! command -v loginctl >/dev/null 2>&1; then
-    echo "===> Configurando permisos de apagado/reinicio para el menú de energía..."
-    POWEROFF_BIN=$(command -v poweroff || echo "/sbin/poweroff")
-    REBOOT_BIN=$(command -v reboot || echo "/sbin/reboot")
-    if command -v sudo >/dev/null 2>&1; then
-        printf "%s ALL=(ALL) NOPASSWD: %s, %s\n" "$TARGET_USER" "$POWEROFF_BIN" "$REBOOT_BIN" | sudo tee /etc/sudoers.d/labwc-power >/dev/null
-        sudo chmod 0440 /etc/sudoers.d/labwc-power
-    elif command -v doas >/dev/null 2>&1 && [ -f /etc/doas.conf ]; then
-        grep -qxF "permit nopass $TARGET_USER cmd $POWEROFF_BIN" /etc/doas.conf 2>/dev/null || \
-            echo "permit nopass $TARGET_USER cmd $POWEROFF_BIN" | doas tee -a /etc/doas.conf >/dev/null
-        grep -qxF "permit nopass $TARGET_USER cmd $REBOOT_BIN" /etc/doas.conf 2>/dev/null || \
-            echo "permit nopass $TARGET_USER cmd $REBOOT_BIN" | doas tee -a /etc/doas.conf >/dev/null
-    fi
-fi
-
-echo "===> ¡Instalación completa para $TARGET_USER! Ejecuta 'labwc --reconfigure'."
+done < "$backup/manifest"
+printf 'ID de copia: %s\n' "${backup##*/}"
+while IFS= read -r rel; do
+    target="$HOME/$rel"
+    mkdir -p "${target%/*}"
+    tmp=$(mktemp -d "${target%/*}/.poemwc.XXXXXX")
+    cp -pP "$stage/$rel" "$tmp/new"
+    mv -f "$tmp/new" "$target"
+    rmdir "$tmp"
+done < "$backup/manifest"
+"$HOME/.local/bin/fuente-aplicar" --no-reload
+"$HOME/.local/bin/wal-waybar" --no-reload
+mkdir -p "$HOME/Pictures/Wallpapers"
+echo 'Instalado. Cierra sesión y vuelve a entrar para no mezclar procesos antiguos y nuevos.'

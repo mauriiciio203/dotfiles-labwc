@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+cfg="$HOME/.config"
+mode=garamond
+[ ! -f "$cfg/waybar/fuente-estado" ] || read -r mode < "$cfg/waybar/fuente-estado" || :
+case "$mode" in
+    xanh) font='Xanh Mono:style=Italic:size=12'; fuzzel=$font; spacing=0; css='"Xanh Mono", monospace; font-style: italic';;
+    garamond) font='EB Garamond:size=10.5'; fuzzel='EB Garamond:size=10'; spacing=-1; css='"EB Garamond", serif';;
+    *) font='JetBrains Mono:size=10.5'; fuzzel=$font; spacing=0; css='"JetBrains Mono", monospace';;
+esac
+change() {
+    f=$1; shift
+    tmp=$(mktemp "$f.XXXXXX")
+    if sed "$@" "$f" > "$tmp"; then
+        if cmp -s "$tmp" "$f"; then rm -f "$tmp"; else mv -f "$tmp" "$f"; fi
+    else rm -f "$tmp"; return 1; fi
+}
+change "$cfg/foot/foot.ini" -e "s|^font=.*|font=$font|" -e "s|^letter-spacing=.*|letter-spacing=$spacing|"
+change "$cfg/fuzzel/fuzzel.ini" -e "s|^font=.*|font=$fuzzel|"
+family=${font%%:*}
+change "$cfg/fontconfig/conf.d/65-poemwc-fonts.conf" -e "s|<prefer><family>[^<]*</family>|<prefer><family>$family</family>|"
+# Tamaño base para el modo lanzado directamente, sin bar-aplicar.
+printf '.modules-center label { font-family: %s; font-size: 17px; }\n' "$css" > "$cfg/waybar/font.css"
+[ "${1:-}" != --no-reload ] || exit 0
+exec "$HOME/.local/bin/bar-aplicar"

@@ -1,0 +1,17 @@
+[package]
+name = "labwc-infinite"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+description = "Escritorio infinito para labwc: tres dedos o arrastre del fondo"
+license = "MIT"
+
+[dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

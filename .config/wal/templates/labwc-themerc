@@ -1,4 +1,4 @@
-border.width: 1
+border.width: 2
 padding.width: 4
 window.handle.width: 4
 osd.border.width: 1
@@ -16,3 +16,6 @@ menu.items.bg.color: {color0}
 menu.items.text.color: {color7}
 menu.items.active.bg.color: {color2}
 menu.items.active.text.color: {color0}
+
+window.active.border.color: {color4}
+window.inactive.border.color: {color4}
