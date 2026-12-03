@@ -332,21 +332,6 @@ sh install.sh --with-infinite
 
 ---
 
-## 🔄 Restaurar configuración anterior
-
-```sh
-# Listar backups disponibles
-ls ~/.local/state/poemwc/backups/
-
-# Restaurar dotfiles
-sh install.sh --restore 20250115-143022.abc123
-
-# Restaurar red
-sh install.sh --restore-net 20250115-143022.abc123
-```
-
----
-
 ## 📁 Estructura del repositorio
 
 ```
