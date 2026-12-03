@@ -5,3 +5,9 @@
 window#waybar { background-color: transparent; }
 .modules-center label { color: @wal_fg; }
 .modules-center > widget + widget > label { border-left: 2px solid @wal_border; }
+.modules-center > widget:nth-child(3) > label { border-left: none; }
+.modules-center > widget:nth-child(4) > label { border-left: 2px solid @wal_border; }
+
+#custom-ws {
+  border-left: 2px solid @wal_border;
+}

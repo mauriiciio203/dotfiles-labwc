@@ -1,36 +1,41 @@
 #!/bin/sh
-# Instala únicamente archivos administrados por Poemwc y guarda una copia reversible.
+# Instala dotfiles Poemwc (Labwc + Waybar + Infinite Desktop) con backup reversible.
+# Uso: sh install.sh [--full|--no-deps|--no-system|--enable-network|--with-infinite|--without-infinite|--restore ID|--restore-net ID]
 set -eu
 umask 077
+
 root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-[ "$(id -u)" -ne 0 ] || { echo 'No ejecutes el instalador como root.' >&2; exit 1; }
-[ "${XDG_CONFIG_HOME:-$HOME/.config}" = "$HOME/.config" ] &&
-[ "${XDG_CACHE_HOME:-$HOME/.cache}" = "$HOME/.cache" ] &&
-[ "${XDG_DATA_HOME:-$HOME/.local/share}" = "$HOME/.local/share" ] || {
-    echo 'Esta versión requiere las rutas XDG predeterminadas del usuario.' >&2; exit 1;
-}
+[ "$(id -u)" -ne 0 ] || { echo 'No ejecutes como root.' >&2; exit 1; }
+
 state="$HOME/.local/state/poemwc/backups"
 netstate="$HOME/.local/state/poemwc/network"
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m %s\n' "$*" >&2; }
+die() { printf '\033[1;31mxx\033[0m %s\n' "$*" >&2; exit 1; }
 
-# Usuario de confianza para tareas de sistema: doas (Alpine) o sudo.
+# Privilegios: doas (Alpine) o sudo
 priv() {
-    if command -v doas >/dev/null 2>&1; then doas "$@"
-    elif command -v sudo >/dev/null 2>&1; then sudo "$@"
-    else warn 'Falta doas o sudo para: '"$*"; return 1; fi
+    command -v doas >/dev/null 2>&1 && { doas "$@"; return; }
+    command -v sudo >/dev/null 2>&1 && { sudo "$@"; return; }
+    warn "Falta doas/sudo para: $*"; return 1
 }
 
-mode=full infinite=yes want_deps=yes want_system=yes force_net=no
+# ---------- Modos ----------
+mode=full
+infinite=yes
+want_deps=yes
+want_system=yes
+force_net=no
+
 case "${1:-}" in
     --restore)
-        [ "$#" -eq 2 ] || exit 2
-        case "$2" in ''|*[!a-zA-Z0-9.-]*|.*) echo 'ID de copia inválido' >&2; exit 2;; esac
+        [ "$#" -eq 2 ] || die "Uso: sh install.sh --restore ID"
+        case "$2" in ''|*[!a-zA-Z0-9.-]*|.*) die 'ID inválido';; esac
         backup="$state/$2"
-        [ -f "$backup/manifest" ] || { echo 'Copia no encontrada' >&2; exit 1; }
+        [ -f "$backup/manifest" ] || die "Backup no encontrado: $2"
         while IFS= read -r rel; do
-            case "$rel" in .config/*|.local/bin/*|.local/share/themes/*|.cache/wal/*) ;; *) exit 1;; esac
-            case "/$rel/" in */../*) exit 1;; esac
+            case "$rel" in .config/*|.local/bin/*|.local/share/themes/*|.cache/wal/*) ;; *) die "Ruta no permitida: $rel";; esac
+            case "/$rel/" in */../*) die "Travesía de directorio: $rel";; esac
             if [ -f "$backup/files/$rel" ] || [ -L "$backup/files/$rel" ]; then
                 mkdir -p "$HOME/${rel%/*}"
                 rm -f "$HOME/$rel"
@@ -39,14 +44,13 @@ case "${1:-}" in
                 rm -f "$HOME/$rel"
             fi
         done < "$backup/manifest"
-        echo 'Copia restaurada. Cierra sesión y vuelve a entrar.'
+        log 'Restaurado. Cierra sesión y vuelve a entrar.'
         exit 0;;
     --restore-net)
-        # Devuelve la configuración de red guardada antes de instalar.
-        [ "$#" -eq 2 ] || exit 2
-        case "$2" in ''|*[!a-zA-Z0-9.-]*|.*) echo 'ID de copia inválido' >&2; exit 2;; esac
+        [ "$#" -eq 2 ] || die "Uso: sh install.sh --restore-net ID"
+        case "$2" in ''|*[!a-zA-Z0-9.-]*|.*) die 'ID inválido';; esac
         nb="$netstate/$2"
-        [ -d "$nb" ] || { echo 'Copia de red no encontrada' >&2; exit 1; }
+        [ -d "$nb" ] || die "Backup de red no encontrado: $2"
         if [ -d "$nb/system-connections" ]; then
             priv mkdir -p /etc/NetworkManager/system-connections
             priv cp -a "$nb/system-connections/." /etc/NetworkManager/system-connections/
@@ -54,9 +58,10 @@ case "${1:-}" in
             priv chmod 600 /etc/NetworkManager/system-connections/* 2>/dev/null || :
         fi
         [ ! -f "$nb/wpa_supplicant.conf" ] || { priv mkdir -p /etc/wpa_supplicant; priv cp -a "$nb/wpa_supplicant.conf" /etc/wpa_supplicant/wpa_supplicant.conf; }
-        echo 'Red restaurada. Si hace falta: reinicia el servicio de red o usa Super + N (nmtui).'
+        log 'Red restaurada. Usa Super+N (nmtui) si hace falta.'
         exit 0;;
 esac
+
 for arg in "$@"; do
     case "$arg" in
         --with-infinite) infinite=yes; mode=dotfiles;;
@@ -65,20 +70,16 @@ for arg in "$@"; do
         --no-deps) want_deps=no;;
         --no-system) want_system=no;;
         --enable-network) force_net=yes;;
-        *) printf '%s\n' 'Uso: sh install.sh [--full] [--no-deps] [--no-system] [--enable-network] [--without-infinite]' \
-                         '            sh install.sh --with-infinite|--without-infinite   (solo dotfiles)' \
-                         '            sh install.sh --restore ID | --restore-net ID' >&2; exit 2;;
+        *) die "Opción desconocida: $arg\nUso: sh install.sh [--full] [--no-deps] [--no-system] [--enable-network] [--with-infinite|--without-infinite]\n       sh install.sh --restore ID | --restore-net ID";;
     esac
 done
-# Sin opciones: instalación completa (dependencias + dotfiles + demonio + audio y red al final).
+
 [ "$mode" = full ] || { want_deps=no; want_system=no; }
-# ---------------------------------------------------------------- sistema
+
+# ---------- Detectar distro ----------
 detect_distro() {
     id=''; like=''
-    if [ -r /etc/os-release ]; then
-        id=$(. /etc/os-release; printf '%s' "${ID:-}")
-        like=$(. /etc/os-release; printf '%s' "${ID_LIKE:-}")
-    fi
+    [ -r /etc/os-release ] && { . /etc/os-release; id="${ID:-}"; like="${ID_LIKE:-}"; }
     case " $id $like " in
         *" alpine "*) distro=alpine;;
         *" arch "*|*" archlinux "*) distro=arch;;
@@ -90,7 +91,7 @@ detect_distro() {
 
 pm_add_many() {
     pm_add "$@" && return 0
-    warn 'Falló la instalación en bloque; pruebo paquete por paquete.'
+    warn 'Fallo en bloque; instalando uno a uno...'
     for p in "$@"; do pm_add "$p" || warn "No se pudo instalar: $p"; done
 }
 
@@ -102,7 +103,7 @@ build_cava() {
     rm -rf "$ctmp"
 }
 
-# Guarda la red ANTES de tocar paquetes o servicios.
+# ---------- Backup de red ----------
 backup_network() {
     net_id=$(date +%Y%m%d-%H%M%S)
     nb="$netstate/$net_id"
@@ -123,11 +124,12 @@ backup_network() {
         [ ! -r "$f" ] || cp -p "$f" "$nb/$(basename "$f")" 2>/dev/null || :
     done
     { ip -br addr; ip route; } > "$nb/estado-red.txt" 2>/dev/null || :
-    log "Copia de la red guardada (${saved:- solo estado}): ID $net_id"
+    log "Red respaldada (${saved:- solo estado}): ID $net_id"
 }
 
 has_connection() { ip route 2>/dev/null | grep -q '^default'; }
 
+# ---------- Instalar dependencias ----------
 install_deps() {
     case "$distro" in
     alpine)
@@ -144,7 +146,7 @@ install_deps() {
         pm_add_many labwc waybar foot fuzzel swaybg fzf chafa imagemagick psmisc fontconfig libnotify python python-pip \
             pipewire wireplumber pipewire-pulse pipewire-alsa alsa-utils grim slurp \
             xdg-desktop-portal xdg-desktop-portal-wlr dbus htop cava fastfetch \
-            ttf-jetbrains-mono ttf-xanh-mono ttf-eb-garamond git curl rust base-devel
+            ttf-jetbrains-mono git curl rust base-devel
         ;;
     void)
         pm_add() { priv xbps-install -y "$@"; }
@@ -156,29 +158,31 @@ install_deps() {
             nerd-fonts-ttf font-eb-garamond git curl rust cargo base-devel
         ;;
     esac
-    # pywal, pfetch y Xanh Mono se instalan igual en todas las distros (sin AUR ni compilar).
-    if ! command -v wal >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/wal" ]; then
+
+    # Comunes a todas (sin AUR ni compilar)
+    command -v wal >/dev/null 2>&1 || [ -x "$HOME/.local/bin/wal" ] || {
         python3 -m pip install --user --break-system-packages pywal 2>/dev/null ||
             python3 -m pip install --user pywal || warn 'No se pudo instalar pywal'
-    fi
-    if ! command -v pfetch >/dev/null 2>&1; then
+    }
+
+    command -v pfetch >/dev/null 2>&1 || {
         ptmp=$(mktemp)
-        if curl -fL --retry 2 "https://raw.githubusercontent.com/dylanaraps/pfetch/master/pfetch" -o "$ptmp"; then
+        curl -fL --retry 2 "https://raw.githubusercontent.com/dylanaraps/pfetch/master/pfetch" -o "$ptmp" &&
             priv install -m 755 "$ptmp" /usr/local/bin/pfetch || warn 'No se pudo instalar pfetch'
-        else warn 'No se pudo descargar pfetch'; fi
         rm -f "$ptmp"
-    fi
-    if command -v fc-list >/dev/null 2>&1 && ! fc-list : family | grep -qi 'Xanh Mono'; then
+    }
+
+    command -v fc-list >/dev/null 2>&1 && ! fc-list : family | grep -qi 'Xanh Mono' && {
         mkdir -p "$HOME/.local/share/fonts"
         for v in Regular Italic; do
             curl -fL --retry 2 "https://github.com/google/fonts/raw/main/ofl/xanhmono/XanhMono-$v.ttf" \
                 -o "$HOME/.local/share/fonts/XanhMono-$v.ttf" || warn "No se pudo descargar Xanh Mono $v"
         done
         fc-cache -f >/dev/null 2>&1 || :
-    fi
+    }
 }
 
-# Audio y permisos: se hace casi al final.
+# ---------- Audio y permisos ----------
 setup_audio() {
     me=$(id -un)
     for g in audio video input; do
@@ -204,7 +208,7 @@ setup_audio() {
     log 'Audio listo (PipeWire arranca desde la sesión de Labwc).'
 }
 
-# Red: lo último. Nunca corta una conexión que ya funciona.
+# ---------- Red (último, no corta conexión) ----------
 setup_network() {
     nm_running=no
     pgrep -x NetworkManager >/dev/null 2>&1 && nm_running=yes
@@ -213,46 +217,53 @@ setup_network() {
         arch) nm_enable='priv systemctl enable NetworkManager'; nm_start='priv systemctl start NetworkManager';;
         void) nm_enable='priv ln -sf /etc/sv/NetworkManager /var/service/'; nm_start=':';;
     esac
-    command -v nmtui >/dev/null 2>&1 || warn 'nmtui no está instalado: Super + N no funcionará hasta instalar NetworkManager.'
+    command -v nmtui >/dev/null 2>&1 || warn 'nmtui no instalado: Super+N no funcionará hasta instalar NetworkManager.'
     if [ "$nm_running" = yes ]; then
         case "$distro" in void) :;; *) $nm_enable >/dev/null 2>&1 || :;; esac
-        log 'NetworkManager ya está activo: no se reinicia ni se toca tu conexión.'
+        log 'NetworkManager ya activo: no se reinicia.'
     elif ! has_connection || [ "$force_net" = yes ]; then
         $nm_enable || warn 'No se pudo habilitar NetworkManager'
         $nm_start || warn 'No se pudo iniciar NetworkManager'
-        log 'NetworkManager activado. Si te quedas sin red, abre Super + N (nmtui).'
+        log 'NetworkManager activado. Si falla: Super+N (nmtui).'
     else
-        warn 'Tienes conexión con otro gestor de red: NO activo NetworkManager para no cortarla.'
-        warn "Cuando quieras pasar a NetworkManager (como administrador): ${nm_enable#priv } && ${nm_start#priv }  (o repite con --enable-network)."
+        warn 'Conexión con otro gestor: NO se activa NetworkManager para no cortarla.'
+        warn "Para cambiar: ${nm_enable#priv } && ${nm_start#priv }  (o repite con --enable-network)."
     fi
-    log "Tu red anterior está guardada: sh install.sh --restore-net $net_id"
+    log "Red anterior guardada: sh install.sh --restore-net $net_id"
 }
+
+# =====================================================================
+# EJECUCIÓN PRINCIPAL
+# =====================================================================
 
 net_id=none
 if [ "$mode" = full ]; then
     detect_distro
-    log "Distribución detectada: $distro"
+    log "Distro: $distro"
     case "$distro" in
         alpine|arch|void) ;;
-        nixos) warn 'NixOS: añade los paquetes y servicios de la sección NixOS del README a configuration.nix.'; want_deps=no; want_system=no;;
-        *) warn 'Distribución no soportada para instalar dependencias: sigo solo con los dotfiles.'; want_deps=no; want_system=no;;
+        nixos) warn 'NixOS: usa la sección del README en configuration.nix.'; want_deps=no; want_system=no;;
+        *) warn 'Distro no soportada para deps/servicios: solo dotfiles.'; want_deps=no; want_system=no;;
     esac
     if [ "$want_deps" = yes ] || [ "$want_system" = yes ]; then backup_network; fi
-    if [ "$want_deps" = yes ]; then log 'Instalando dependencias (sin tocar servicios de red)...'; install_deps; fi
+    if [ "$want_deps" = yes ]; then log 'Instalando dependencias...'; install_deps; fi
     if [ "$infinite" = yes ] && ! command -v "${CARGO:-cargo}" >/dev/null 2>&1; then
-        warn 'Falta Cargo: instalo los dotfiles sin el escritorio infinito.'; infinite=no
+        warn 'Falta Cargo: instalando sin infinite.'; infinite=no
     fi
 fi
 
+# Stage temporal
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
+
 cp -R "$root/.config" "$root/.local" "$stage/"
+
+# Infinite Desktop
 if [ "$infinite" = yes ]; then
-    command -v "${CARGO:-cargo}" >/dev/null || { echo 'Falta Cargo.' >&2; exit 1; }
+    command -v "${CARGO:-cargo}" >/dev/null || die 'Falta Cargo.'
     (cd "$root/labwc-infinite" && "${CARGO:-cargo}" build --release --locked)
     cp "${CARGO_TARGET_DIR:-$root/labwc-infinite/target}/release/labwc-infinite" "$stage/.local/bin/labwc-infinite"
-    # Labwc no expande $HOME: delegar en sh y pasar el subcomando como argumentos.
     bin="sh -c 'exec \"\$HOME/.local/bin/labwc-infinite\" \"\$@\"' poemwc"
     "$stage/.local/bin/labwc-infinite" print-keybinds --bin "$bin" > "$stage/kb"
     "$stage/.local/bin/labwc-infinite" print-mouse --fragment --bin "$bin" > "$stage/ms"
@@ -263,23 +274,24 @@ if [ "$infinite" = yes ]; then
       {print}' "$rc" > "$stage/rc.xml"
     mv "$stage/rc.xml" "$rc"
     mkdir -p "$stage/.config/labwc-infinite"
-    if [ ! -e "$HOME/.config/labwc-infinite/config" ]; then
+    [ ! -e "$HOME/.config/labwc-infinite/config" ] && \
         "$stage/.local/bin/labwc-infinite" print-config > "$stage/.config/labwc-infinite/config"
-    fi
 else
-    # Sin infinito no se ejecuta un binario antiguo dejado por otra instalación.
     sed '/^# BEGIN labwc-infinite$/,/^# END labwc-infinite$/d' "$stage/.config/labwc/autostart" > "$stage/autostart"
     mv "$stage/autostart" "$stage/.config/labwc/autostart"
     chmod 755 "$stage/.config/labwc/autostart"
 fi
-if command -v xmllint >/dev/null; then
-    xmllint --noout "$stage/.config/labwc/rc.xml" "$stage/.config/labwc/menu.xml"
-fi
+
+# Validar XML
+command -v xmllint >/dev/null && xmllint --noout "$stage/.config/labwc/rc.xml" "$stage/.config/labwc/menu.xml"
+
+# Temas y cachés
 mkdir -p "$stage/.cache/wal" "$stage/.local/share/themes/sin-bordes/openbox-3"
-# No se escribe sobre una paleta del usuario. Añade únicamente el borde faltante en paletas antiguas.
-if [ ! -s "$HOME/.cache/wal/colors-foot.ini" ]; then
-    printf '[colors]\nbackground=141417\nforeground=e6e6eb\n' > "$stage/.cache/wal/colors-foot.ini"
-fi
+
+# colors-foot.ini solo si no existe
+[ ! -s "$HOME/.cache/wal/colors-foot.ini" ] && printf '[colors]\nbackground=141417\nforeground=e6e6eb\n' > "$stage/.cache/wal/colors-foot.ini"
+
+# labwc-themerc: fusionar con colores de pywal si existe, si no usar themerc base
 if [ -s "$HOME/.cache/wal/labwc-themerc" ]; then
     awk '/^border.width:|^window\.(active|inactive)\.border\.color:|^window.border.width:/ {next} {print}' \
         "$HOME/.cache/wal/labwc-themerc" > "$stage/.cache/wal/labwc-themerc"
@@ -289,29 +301,36 @@ if [ -s "$HOME/.cache/wal/labwc-themerc" ]; then
 else
     cp "$stage/.config/labwc/themerc" "$stage/.cache/wal/labwc-themerc"
 fi
-# Enlace relativo: no contiene el usuario del autor ni depende de /home/.
-ln -s ../../../../../.cache/wal/labwc-themerc "$stage/.local/share/themes/sin-bordes/openbox-3/themerc"
-# Conserva los colores actuales de Fuzzel y deja intactos sus controles y geometría.
+
+# Enlace relativo al tema
+ln -sf ../../../../../.cache/wal/labwc-themerc "$stage/.local/share/themes/sin-bordes/openbox-3/themerc"
+
+# Fuzzel: preservar colores de pywal
 f="$stage/.config/fuzzel/fuzzel.ini"
 if [ -s "$HOME/.cache/wal/colors-fuzzel.ini" ] && grep -q '^\[colors\]' "$HOME/.cache/wal/colors-fuzzel.ini"; then
     awk '/^\[colors\]/{exit} {print}' "$f" > "$stage/fuzzel"
     sed -n '/^\[colors\]/,$p' "$HOME/.cache/wal/colors-fuzzel.ini" >> "$stage/fuzzel"
     mv "$stage/fuzzel" "$f"
 fi
+
+# Backup reversible
 mkdir -p "$state"
 backup=$(mktemp -d "$state/$(date +%Y%m%d-%H%M%S).XXXXXX")
 (cd "$stage" && find .config .local .cache \( -type f -o -type l \) -print | LC_ALL=C sort) > "$backup/manifest"
-# No se instalan los estados de barra/fuente, ni se tocan scripts ajenos.
+
 while IFS= read -r rel; do
     target="$HOME/$rel"
     if [ -f "$target" ] || [ -L "$target" ]; then
         mkdir -p "$backup/files/${rel%/*}"
         cp -pP "$target" "$backup/files/$rel"
     elif [ -e "$target" ]; then
-        echo "No puedo reemplazar $target: no es un archivo." >&2; exit 1
+        die "No puedo reemplazar $target: no es archivo ni enlace."
     fi
 done < "$backup/manifest"
-printf 'ID de copia: %s\n' "${backup##*/}"
+
+log "Backup ID: ${backup##*/}"
+
+# Instalar archivos (atomic mv)
 while IFS= read -r rel; do
     target="$HOME/$rel"
     mkdir -p "${target%/*}"
@@ -320,13 +339,18 @@ while IFS= read -r rel; do
     mv -f "$tmp/new" "$target"
     rmdir "$tmp"
 done < "$backup/manifest"
+
+# Aplicar tema y recargar waybar
 "$HOME/.local/bin/fuente-aplicar" --no-reload
 "$HOME/.local/bin/wal-waybar" --no-reload
+
 mkdir -p "$HOME/Pictures/Wallpapers"
 command -v fc-cache >/dev/null 2>&1 && fc-cache -f >/dev/null 2>&1 || :
-# Audio y red van al final para que un fallo aquí no deje la instalación a medias.
+
+# Sistema al final
 if [ "$want_system" = yes ]; then
     setup_audio
     setup_network
 fi
-echo 'Instalado. Cierra sesión y vuelve a entrar para no mezclar procesos antiguos y nuevos.'
+
+log '¡Listo! Cierra sesión y vuelve a entrar.'

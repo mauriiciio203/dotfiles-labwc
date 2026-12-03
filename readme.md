@@ -1,37 +1,39 @@
-# Poemwc Alpine linux dotfiles o "cualquier otra distro"
+# Poemwc — Dotfiles para Labwc (Alpine, Arch, Void, NixOS)
 
-Configuración ligera y minimalista basada en el compositor **Labwc** para Wayland, diseñada específicamente para entornos en **Alpine Linux** y compatible con otras distribuciones (**Arch Linux**, **Void Linux** y **NixOS**), optimizada con `waybar`, `fuzzel`, `foot`, `swaybg`, `pywal`, tematización cuadrada con marco fino sin barra de título y soporte para **Infinite Desktop** (`labwc-infinite`).
-
-## 🚀 Características
-
-* **Labwc**: Compositor rápido y altamente personalizable estilo Openbox con detección automática del usuario (`$USER` y `$HOME`) al instalar.
-* **Infinite Desktop (`labwc-infinite`)**: Demonio en Rust que lee directamente `/dev/input` (touchpad y ratón) y envía teclas virtuales `F13–F32` por Wayland para desplazar todas las ventanas del escritorio actual con inercia, alternar un modo infinito y regresar al origen.
-* **Centrar ventana (`Super + V`)**: coloca la ventana activa en el centro de la pantalla.
-* **Waybar Dual (`Super + B`)**: Selector interactivo en `fuzzel` para alternar entre **Barra pequeña** (bloque compacto centrado abajo), **Barra larga** (barra compacta de ancho completo abajo) u **Ocultar barra**, guardando el estado en `~/.config/waybar/estado` para mantenerlo al reiniciar o cambiar de fondo.
-* **Selector Global de Fuentes (`Super + Shift + B`)**: Menú en `fuzzel` que cambia la tipografía en `foot`, `fuzzel`, `waybar` y `fontconfig` de forma persistente entre reinicios, detectando automáticamente con `fc-list` si tienes instaladas **Xanh Mono** (Italic) o **EB Garamond**, junto con **Original (JetBrains Mono)**.
-* **Fuzzel**: Lanzador de aplicaciones y menús contextuales rápido y ligero sincronizado con `pywal`.
-* **Foot**: Emulador de terminal rápido basado en Wayland con colores dinámicos.
-* **Swaybg & Pywal (`Super + W`)**: Administrador de fondos de pantalla con generación automática de paleta, que también recolorea las terminales `foot` ya abiertas, y restauración al iniciar sesión.
-* **Menú de Energía (`Super + M`)**: Script interactivo con `fuzzel` para apagar, reiniciar o cerrar sesión compatible con `loginctl`, `sudo` y `doas`.
-
-## 📦 Dependencias Necesarias
-
-Antes de instalar los dotfiles, asegúrate de tener conexión a internet (en Alpine o en cualquier sistema con `NetworkManager`, puedes conectarte con `nmtui`) y copia y pega los comandos de tu distribución.
-
-### Dependencias incluidas
-
-* **Entorno Wayland y barra:** `labwc`, `waybar`, `foot`, `fuzzel`, `swaybg`
-* **Infinite Desktop (compilación y permisos):** `rust`, `cargo`, compilador C (`build-base` / `base-devel` / `gcc`) y pertenecer al grupo `input`
-* **Tematización, fuentes y wallpapers:** `pywal` (vía `pip` en Alpine/Void o AUR en Arch), `imagemagick`, `fzf`, `chafa`, `psmisc` (`killall` / `pkill`), `fontconfig` (`fc-list`, `fc-cache`), `libnotify` (`notify-send`), `python3`, `py3-pip`
-* **Audio y capturas:** `pipewire`, `wireplumber` (`wpctl`), `pipewire-pulse`, `pipewire-alsa`, `alsa-utils`, `grim`, `slurp`
-* **Sistema y portales:** `xdg-desktop-portal`, `xdg-desktop-portal-wlr`, `dbus`, `dbus-x11` (`dbus-launch`), `networkmanager` (`nmtui`)
-* **Utilidades y fuentes:** `htop`, `cava`, `pfetch`, `fastfetch`, `JetBrains Mono` (obligatoria), `Xanh Mono` y `EB Garamond` (incluidas para `Super + Shift + B`), `git`, `curl`
+Configuración ligera y minimalista basada en el compositor **Labwc** para Wayland. Diseñada para **Alpine Linux** y compatible con **Arch Linux**, **Void Linux** y **NixOS**. Incluye `waybar`, `fuzzel`, `foot`, `swaybg`, `pywal`, tematización cuadrada con marco fino sin barra de título y soporte para **Infinite Desktop** (`labwc-infinite`).
 
 ---
 
-### 🏔️ Alpine Linux
+## 🚀 Características
 
-En Alpine Linux se utiliza `doas` por defecto. Instala los paquetes oficiales disponibles en los repositorios de `apk` (incluyendo Rust/Cargo para compilar `labwc-infinite` y soporte completo de audio con `pipewire-alsa` y `alsa-utils`):
+| Componente | Descripción |
+|------------|-------------|
+| **Labwc** | Compositor rápido estilo Openbox con detección automática de `$USER` y `$HOME` |
+| **Infinite Desktop** | Demonio en Rust que lee `/dev/input` y envía teclas virtuales `F13–F32` para desplazar ventanas con inercia |
+| **Centrar ventana** | `Super + V` — coloca la ventana activa en el centro de la pantalla |
+| **Waybar Dual** | `Super + B` — Selector interactivo (fuzzel): **Barra pequeña**, **Barra larga** u **Ocultar**. Estado persistente en `~/.config/waybar/estado` |
+| **Selector de fuentes** | `Super + Shift + B` — Cambia tipografía en foot, fuzzel, waybar y fontconfig. Detecta Xanh Mono (Italic), EB Garamond, JetBrains Mono |
+| **Fuzzel** | Lanzador y menús contextuales rápido, sincronizado con pywal |
+| **Foot** | Terminal Wayland rápida con colores dinámicos |
+| **Swaybg + Pywal** | `Super + W` — Gestor de fondos con paleta automática. Recolorea foot abierto y restaura al iniciar sesión |
+| **Menú de energía** | `Super + M` — Apagar, reiniciar, cerrar sesión (loginctl, sudo, doas) |
+
+---
+
+## 📦 Dependencias
+
+### Core (todas las distros)
+- **Wayland/Barra**: `labwc`, `waybar`, `foot`, `fuzzel`, `swaybg`
+- **Infinite Desktop**: `rust`, `cargo`, compilador C (`build-base`/`base-devel`/`gcc`), grupo `input`
+- **Tematización**: `pywal` (pip), `imagemagick`, `fzf`, `chafa`, `psmisc`, `fontconfig`, `libnotify`, `python3`, `python3-pip`
+- **Audio/Capturas**: `pipewire`, `wireplumber`, `pipewire-pulse`, `pipewire-alsa`, `alsa-utils`, `grim`, `slurp`
+- **Sistema/Portales**: `xdg-desktop-portal`, `xdg-desktop-portal-wlr`, `dbus`, `dbus-x11`, `networkmanager`
+- **Utilidades**: `htop`, `cava`, `pfetch`, `fastfetch`, `git`, `curl`
+- **Fuentes obligatorias**: `JetBrains Mono` — incluidas para selector: `Xanh Mono`, `EB Garamond`
+
+---
+
+## 🏔️ Alpine Linux
 
 ```sh
 doas apk update
@@ -46,21 +48,15 @@ doas apk add \
   cargo rust build-base
 ```
 
-Añade tu usuario a los grupos `audio`, `video` e `input` (necesario para que `labwc-infinite` lea `/dev/input`):
-
 ```sh
 doas addgroup "$USER" audio
 doas addgroup "$USER" video
 doas addgroup "$USER" input
 ```
 
-Instala `pywal` en tu usuario:
-
 ```sh
 python3 -m pip install --user --break-system-packages pywal
 ```
-
-Instala `pfetch` en `/usr/local/bin/pfetch`:
 
 ```sh
 curl -fL "https://raw.githubusercontent.com/dylanaraps/pfetch/master/pfetch" -o /tmp/pfetch
@@ -68,18 +64,11 @@ chmod +x /tmp/pfetch
 doas mv /tmp/pfetch /usr/local/bin/pfetch
 ```
 
-Instala y configura `cava`:
-
 ```sh
 doas apk add cmake fftw-dev alsa-lib-dev pulseaudio-dev pipewire-dev iniparser-dev ncurses-dev autoconf automake libtool
 git clone https://github.com/karlstav/cava.git /tmp/cava
-cd /tmp/cava
-./autogen.sh
-./configure
-make -j"$(nproc)"
-doas make install
-cd -
-rm -rf /tmp/cava
+cd /tmp/cava && ./autogen.sh && ./configure && make -j"$(nproc)" && doas make install
+cd - && rm -rf /tmp/cava
 
 mkdir -p "$HOME/.config/cava"
 cat << 'EOF' > "$HOME/.config/cava/config"
@@ -104,16 +93,12 @@ foreground = 'white'
 EOF
 ```
 
-Instala **Xanh Mono** para que funcione en el selector `Super + Shift + B`:
-
 ```sh
 mkdir -p "$HOME/.local/share/fonts"
 curl -fL "https://github.com/google/fonts/raw/main/ofl/xanhmono/XanhMono-Regular.ttf" -o "$HOME/.local/share/fonts/XanhMono-Regular.ttf"
 curl -fL "https://github.com/google/fonts/raw/main/ofl/xanhmono/XanhMono-Italic.ttf" -o "$HOME/.local/share/fonts/XanhMono-Italic.ttf"
 fc-cache -fv
 ```
-
-Habilita `dbus` y `networkmanager` para que funcione `nmtui` (`Super + N`):
 
 ```sh
 doas rc-update add dbus default
@@ -124,9 +109,7 @@ doas rc-service networkmanager start
 
 ---
 
-### 🏹 Arch Linux
-
-Instala los paquetes (`htop`, `cava`, `fastfetch`, `rust`), audio completo (`pipewire-alsa`, `alsa-utils`) y las 3 fuentes (`JetBrains Mono`, `Xanh Mono` y `EB Garamond`) desde los repositorios oficiales:
+## 🏹 Arch Linux
 
 ```sh
 sudo pacman -S --needed \
@@ -140,39 +123,28 @@ sudo pacman -S --needed \
   rust base-devel
 ```
 
-Añade tu usuario al grupo `input` para `labwc-infinite`:
-
 ```sh
 sudo usermod -aG input "$USER"
 ```
-
-Habilita `dbus` y `NetworkManager` para que funcione `nmtui` (`Super + N`):
 
 ```sh
 sudo systemctl enable --now dbus NetworkManager
 ```
 
-Si aún no tienes un asistente de AUR, instala `yay` y luego `python-pywal` y `pfetch` (`pfetch-rs`):
-
 ```sh
 if ! command -v yay >/dev/null 2>&1; then
   sudo pacman -S --needed git base-devel
   git clone https://aur.archlinux.org/yay.git
-  cd yay
-  makepkg -si
-  cd ..
-  rm -rf yay
+  cd yay && makepkg -si && cd .. && rm -rf yay
 fi
 yay -S --needed python-pywal pfetch-rs
 ```
 
-> **Nota para Arch:** El menú de energía detecta automáticamente `loginctl`, `sudo` o `doas` (si prefieres `doas`, puedes instalar `opendoas` opcionalmente). Además, en `.config/labwc/autostart` los portales en Arch están en `/usr/lib/` en lugar de `/usr/libexec/`.
+> **Nota**: El menú de energía detecta `loginctl`, `sudo` o `doas` automáticamente. En Arch los portales están en `/usr/lib/` (no `/usr/libexec/`).
 
 ---
 
-### 🌀 Void Linux
-
-Instala los paquetes (`htop`, `cava`, `pfetch`, `fastfetch`, `rust`, `cargo`) y soporte de audio (`pipewire`, `wireplumber`, `alsa-pipewire`, `alsa-utils`) desde `xbps`:
+## 🌀 Void Linux
 
 ```sh
 sudo xbps-install -S \
@@ -186,8 +158,6 @@ sudo xbps-install -S \
   rust cargo base-devel
 ```
 
-Añade tu usuario a los grupos `audio`, `video` e `input`, y enlaza la configuración ALSA de PipeWire:
-
 ```sh
 sudo usermod -aG audio,video,input "$USER"
 sudo mkdir -p /etc/alsa/conf.d
@@ -195,13 +165,9 @@ sudo ln -sf /usr/share/alsa/alsa.conf.d/50-pipewire.conf /etc/alsa/conf.d/
 sudo ln -sf /usr/share/alsa/alsa.conf.d/99-pipewire-default.conf /etc/alsa/conf.d/
 ```
 
-Instala `pywal` en tu usuario:
-
 ```sh
 python3 -m pip install --user --break-system-packages pywal
 ```
-
-Instala **Xanh Mono** para que funcione en el selector `Super + Shift + B`:
 
 ```sh
 mkdir -p "$HOME/.local/share/fonts"
@@ -210,8 +176,6 @@ curl -fL "https://github.com/google/fonts/raw/main/ofl/xanhmono/XanhMono-Italic.
 fc-cache -fv
 ```
 
-Habilita los servicios `dbus` y `NetworkManager` en `runit`:
-
 ```sh
 sudo ln -sf /etc/sv/dbus /var/service/
 sudo ln -sf /etc/sv/NetworkManager /var/service/
@@ -219,20 +183,17 @@ sudo ln -sf /etc/sv/NetworkManager /var/service/
 
 ---
 
-### ❄️ NixOS
+## ❄️ NixOS
 
-Agrega los paquetes (`htop`, `cava`, `pfetch`, `pfetch-rs`, `fastfetch`, `rustc`, `cargo`, `gcc`), las 3 fuentes (`jetbrains-mono`, `xanh-mono` y `eb-garamond`), el grupo `input` en tu usuario y los servicios de red, D-Bus y audio en tu `/etc/nixos/configuration.nix`:
+Agrega a `/etc/nixos/configuration.nix`:
 
 ```nix
 { pkgs, ... }:
-
 {
-  # Asegúrate de incluir "input" en los grupos de tu usuario para labwc-infinite:
+  # Grupos de usuario (incluye "input" para labwc-infinite)
   # users.users.<tu-usuario>.extraGroups = [ "wheel" "networkmanager" "audio" "video" "input" ];
 
-  # Servicios base necesarios
   networking.networkmanager.enable = true;
-
   services.dbus.enable = true;
 
   services.pipewire = {
@@ -243,51 +204,18 @@ Agrega los paquetes (`htop`, `cava`, `pfetch`, `pfetch-rs`, `fastfetch`, `rustc`
     wireplumber.enable = true;
   };
 
-  xdg.portal = {
-    enable = true;
-    wlr.enable = true;
-  };
+  xdg.portal = { enable = true; wlr.enable = true; };
 
-  # Paquetes del entorno y toolchain para labwc-infinite
   environment.systemPackages = with pkgs; [
-    labwc
-    waybar
-    foot
-    fuzzel
-    swaybg
-    python3Packages.pywal
-    imagemagick
-    fzf
-    chafa
-    psmisc
-    fontconfig
-    libnotify
-    python3
-    grim
-    slurp
-    htop
-    cava
-    pfetch
-    pfetch-rs
-    fastfetch
-    alsa-utils
-    rustc
-    cargo
-    gcc
-    git
-    curl
+    labwc waybar foot fuzzel swaybg
+    python3Packages.pywal imagemagick fzf chafa psmisc fontconfig libnotify python3
+    grim slurp htop cava pfetch pfetch-rs fastfetch alsa-utils
+    rustc cargo gcc git curl
   ];
 
-  # Fuentes configuradas para el sistema y el selector (Super + Shift + B)
-  fonts.packages = with pkgs; [
-    jetbrains-mono
-    xanh-mono
-    eb-garamond
-  ];
+  fonts.packages = with pkks; [ jetbrains-mono xanh-mono eb-garamond ];
 }
 ```
-
-Aplica la configuración con:
 
 ```sh
 sudo nixos-rebuild switch
@@ -295,7 +223,7 @@ sudo nixos-rebuild switch
 
 ---
 
-## Instalación automática (recomendada)
+## ⚡ Instalación automática (recomendada)
 
 ```sh
 git clone https://github.com/mauriiciio203/dotfiles-labwc.git
@@ -303,23 +231,39 @@ cd dotfiles-labwc
 sh install.sh
 ```
 
-Sin opciones, `install.sh` hace una instalación completa en este orden:
+### Qué hace `install.sh` (modo completo, por defecto)
 
-1. Detecta tu distribución (**Alpine**, **Arch** y derivadas, **Void**; en **NixOS** solo instala los dotfiles y te indica la sección de `configuration.nix`).
-2. **Guarda tu red** en `~/.local/state/poemwc/network/ID` (perfiles de NetworkManager, `wpa_supplicant.conf`, `interfaces`, `resolv.conf` y el estado de las interfaces) antes de tocar nada.
-3. Instala las dependencias, **sin activar ni reiniciar servicios de red**: paquetes oficiales, `pywal` y `pfetch`, la fuente Xanh Mono y `cava` (en Alpine lo compila si no está en los repositorios).
-4. Instala los dotfiles (con copia reversible, ver más abajo), la configuración de `cava` y compila `labwc-infinite`.
-5. **Al final**: grupos `audio`, `video` e `input`, servicios de D-Bus y audio, y por último la red.
+1. **Detecta la distro** (Alpine, Arch, Void; en NixOS solo instala dotfiles)
+2. **Respaldar red** en `~/.local/state/poemwc/network/ID` (NetworkManager, wpa_supplicant, interfaces, resolv.conf, estado de interfaces)
+3. **Instala dependencias** (paquetes oficiales + pywal + pfetch + Xanh Mono + cava; en Alpine compila cava si no está en repos)
+4. **Instala dotfiles** con copia reversible, config de cava y compila `labwc-infinite`
+5. **Configura sistema** (grupos audio/video/input, servicios D-Bus/audio, red — **al final** para no cortar conexión)
 
-Para no dejarte sin conexión, la red se trata así: si NetworkManager ya está activo no se reinicia; si no hay conexión se activa y se inicia; si ya tienes conexión con otro gestor **no se activa** y el instalador te muestra el comando exacto para hacerlo cuando quieras (o repite con `--enable-network`). Si algo falla, abre `nmtui` con `Super + N`, o devuelve tu configuración con `sh install.sh --restore-net ID`. El instalador no convierte perfiles de un gestor de red a otro: solo los respalda.
+### Gestión de red (segura)
+- Si NetworkManager ya está activo → **no se toca**
+- Si no hay conexión → lo habilita e inicia
+- Si hay conexión con otro gestor → **no activa NetworkManager** y te muestra el comando exacto para hacerlo luego (o usa `--enable-network`)
+- Rollback: `sh install.sh --restore-net ID`
 
-Opciones: `--no-deps` (no instala paquetes), `--no-system` (no toca grupos ni servicios), `--enable-network`, `--without-infinite`.
+### Opciones
+| Opción | Efecto |
+|--------|--------|
+| `--full` | Instalación completa (default) |
+| `--no-deps` | No instala paquetes |
+| `--no-system` | No toca grupos ni servicios |
+| `--enable-network` | Fuerza activar NetworkManager |
+| `--without-infinite` | Solo dotfiles, sin labwc-infinite |
+| `--with-infinite` | Solo dotfiles + labwc-infinite |
+| `--restore ID` | Restaura dotfiles de backup ID |
+| `--restore-net ID` | Restaura configuración de red de backup ID |
 
-El instalador pide `doas` o `sudo` solo para paquetes, grupos y servicios. No lo ejecutes como root.
+> El instalador pide `doas`/`sudo` solo para paquetes, grupos y servicios. **No lo ejecutes como root**.
 
-## Instalación de infinite desktop
+---
 
-Labwc **0.9.2 o posterior**. Con Infinite Desktop, también Cargo/Rust **1.75 o posterior** y un enlazador C. `sh install.sh --with-infinite` o `--without-infinite` instalan solo los dotfiles: usan `HOME` con las rutas XDG por defecto, no tocan `/etc`, no necesitan root y no cambian permisos de apagado. Si tu configuración es un árbol de enlaces administrado por Home Manager, integra los archivos allí en vez de ejecutar este instalador encima.
+## 🔧 Instalación solo dotfiles + Infinite Desktop
+
+Requiere: Labwc ≥ 0.9.2, Cargo/Rust ≥ 1.75, enlazador C.
 
 ```sh
 git clone https://github.com/mauriiciio203/dotfiles-labwc.git
@@ -327,22 +271,68 @@ cd dotfiles-labwc
 cargo test --locked --manifest-path labwc-infinite/Cargo.toml
 sh install.sh --with-infinite
 ```
-IMPORTANTE: SE RECOMIENDA REINICIAR DESDE DE TERMINAR LOS CAMBIOS (no sucede nada si no lo haces pero se recomienda por algunos process como el audio)
 
-## Atajos
+> **Recomendado**: Reiniciar sesión tras la instalación (audio, etc.). No es obligatorio.
+
+---
+
+## ⌨️ Atajos de teclado
 
 | Atajo | Acción |
-| --- | --- |
-| `Super` + clic izquierdo y arrastrar | Mueve solo la ventana. |
-| `Super` + clic derecho y arrastrar | Redimensiona solo la ventana. |
-| `Super` + tres dedos | Desplaza las ventanas flotantes del escritorio actual. |
-| `Super` + `J` | Alterna el modo infinito. Activo: tres dedos sin `Super`, o arrastra el fondo vacío con el ratón. |
-| `Super` + `H` | Deshace el desplazamiento acumulado. Úsalo en el mismo escritorio antes de cambiar al siguiente. Las ventanas acopladas con `Super` + flechas no se mueven con el escritorio infinito. |
-| `Super` + `V` | Centra la ventana activa. |
-| `Super` + `Enter` / `D` / `W` | Foot / Fuzzel / fondos. |
-| `Super` + `B` / `Shift+B` | Perfil de Waybar / selector de fuente. |
-| `Super` + `M` / `N` | Energía / gestor de red. |
+|-------|--------|
+| `Super` + clic izq. + arrastrar | Mover ventana |
+| `Super` + clic der. + arrastrar | Redimensionar ventana |
+| `Super` + tres dedos | Desplazar ventanas flotantes del escritorio actual |
+| `Super` + `J` | Alternar modo infinito (activo: 3 dedos sin Super o arrastrar fondo vacío) |
+| `Super` + `H` | Deshacer desplazamiento acumulado (mismo escritorio) |
+| `Super` + `V` | Centrar ventana activa |
+| `Super` + `Enter` / `D` / `W` | Foot / Fuzzel / Fondos |
+| `Super` + `B` / `Shift+B` | Perfil Waybar / Selector de fuente |
+| `Super` + `M` / `N` | Energía / Red (nmtui) |
 
-Los marcos de 2 px son para ventanas normales administradas por Labwc; no se dibujan alrededor de pestañas internas de una aplicación. Las decoraciones propias de cada app y las ventanas a pantalla completa pueden comportarse distinto.
+**Notas**:
+- Marcos de 2 px solo en ventanas normales de Labwc (no pestañas internas ni fullscreen)
+- El demonio no captura dispositivos; permisos de lectura en `/dev/input` permiten eventos de bajo nivel (incl. teclado) — úsalo solo en cuenta de confianza
+- Touchpads con 3 contactos compatibles soportan el gesto; scroll de 2 dedos queda a cargo de las apps
+- Estado del demonio: `~/.local/bin/labwc-infinite ctl status` — Log: `$XDG_RUNTIME_DIR/labwc-infinite.log`
 
-El demonio no captura dispositivos. Los permisos de lectura sobre `/dev/input` permiten leer eventos de entrada de bajo nivel (incluido teclado); concédelos solo a una cuenta de confianza. Los touchpads que reportan tres contactos compatibles pueden hacer el gesto; el scroll de dos dedos queda a cargo de las aplicaciones. `~/.local/bin/labwc-infinite ctl status` muestra qué detectó el demonio. El log está en `$XDG_RUNTIME_DIR/labwc-infinite.log`.
+---
+
+## 🔄 Restaurar configuración anterior
+
+```sh
+# Listar backups disponibles
+ls ~/.local/state/poemwc/backups/
+
+# Restaurar dotfiles
+sh install.sh --restore 20250115-143022.abc123
+
+# Restaurar red
+sh install.sh --restore-net 20250115-143022.abc123
+```
+
+---
+
+## 📁 Estructura del repositorio
+
+```
+dotfiles-labwc/
+├── .config/
+│   ├── cava/              # Config visualizador de audio
+│   ├── foot/              # Terminal
+│   ├── fuzzel/            # Lanzador/menús
+│   ├── labwc/             # Compositor (rc.xml, menu.xml, autostart, scripts)
+│   ├── waybar/            # Barra (base, colors, font, style, modules, larga/, pequena/)
+│   ├── wal/               # Templates pywal
+│   └── ...
+├── .local/bin/            # Scripts (bar-selector, fuente-selector, wal-waybar, poem-process, etc.)
+├── labwc-infinite/        # Demonio Infinite Desktop (Rust)
+├── install.sh             # Instalador principal
+└── readme.md              # Este archivo
+```
+
+---
+
+## 📄 Licencia
+
+MIT — Libre para usar, modificar y distribuir.
