@@ -4,7 +4,7 @@ Configuración ligera y minimalista basada en el compositor **Labwc** para Wayla
 
 ---
 
-## ⚡ Instalación rápida (un solo comando)
+## ⚡ Instalacion automatica
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/mauriiciio203/dotfiles-labwc/main/bootstrap.sh | bash
