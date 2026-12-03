@@ -21,10 +21,6 @@ pub struct Config {
     pub notify: bool,
     /// Intervalo de actualización (ms) mientras hay movimiento.
     pub tick_ms: u64,
-    /// Zoom de pantalla con Super + pellizco (dos dedos) o Super + rueda del ratón.
-    pub zoom: bool,
-    /// Milímetros de separación entre dedos por cada paso de zoom.
-    pub zoom_pinch_mm: f64,
 }
 
 impl Default for Config {
@@ -38,8 +34,6 @@ impl Default for Config {
             mouse_buttons: vec![0x110],
             notify: true,
             tick_ms: 8,
-            zoom: true,
-            zoom_pinch_mm: 6.0,
         }
     }
 }
@@ -82,10 +76,8 @@ impl Config {
                 "natural" => parse_bool(v).map(|b| c.natural = b),
                 "inertia" => parse_bool(v).map(|b| c.inertia = b),
                 // Se aceptan claves antiguas sin reactivar el secuestro de entrada.
-                "infinite_two_finger" | "grab_touchpad" | "grab_mouse" | "super_fingers" | "infinite_fingers" => Some(()),
+                "infinite_two_finger" | "grab_touchpad" | "grab_mouse" | "super_fingers" | "infinite_fingers" | "zoom" | "zoom_pinch_mm" => Some(()),
                 "notify" => parse_bool(v).map(|b| c.notify = b),
-                "zoom" => parse_bool(v).map(|b| c.zoom = b),
-                "zoom_pinch_mm" => f().filter(|x| (1.0..=100.0).contains(x)).map(|x| c.zoom_pinch_mm = x),
                 "tick_ms" => v.parse::<u64>().ok().filter(|x| (2..=50).contains(x)).map(|x| c.tick_ms = x),
                 "mouse_buttons" => {
                     let b: Vec<u16> = v
@@ -141,11 +133,6 @@ mouse_buttons = left
 notify = true
 # Intervalo de actualización en ms mientras hay movimiento (2-50).
 tick_ms = 8
-
-# Zoom de pantalla (lupa de Labwc): Super + pellizco de dos dedos o Super + rueda.
-zoom = true
-# Milímetros de pellizco por cada paso de zoom (1-100). Más bajo = más sensible.
-zoom_pinch_mm = 6.0
 ";
 
 #[cfg(test)]
@@ -158,17 +145,6 @@ mod tests {
         let d = Config::default();
         assert_eq!(c.touchpad_speed, d.touchpad_speed);
         assert_eq!(c.mouse_buttons, vec![0x110]);
-        assert!(c.zoom && c.zoom_pinch_mm == d.zoom_pinch_mm);
-    }
-
-    #[test]
-    fn zoom_options() {
-        let c = Config::parse("zoom = no\nzoom_pinch_mm = 10\n");
-        assert!(!c.zoom);
-        assert_eq!(c.zoom_pinch_mm, 10.0);
-        // valores fuera de rango se ignoran
-        let c = Config::parse("zoom_pinch_mm = 0\n");
-        assert_eq!(c.zoom_pinch_mm, 6.0);
     }
 
     #[test]

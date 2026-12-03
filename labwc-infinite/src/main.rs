@@ -59,9 +59,6 @@ fn print_keybinds(minimal: bool, bin: &str) {
             keys::keysym_name(i)
         );
     }
-    println!("    <!-- Zoom (F33/F34): lupa de Labwc; la usan Super + pellizco y Super + rueda -->");
-    println!(r#"    <keybind key="{}"><action name="ZoomIn" /></keybind>"#, keys::keysym_name(keys::KEY_ZOOM_IN));
-    println!(r#"    <keybind key="{}"><action name="ZoomOut" /></keybind>"#, keys::keysym_name(keys::KEY_ZOOM_OUT));
     println!("    {END}");
 }
 

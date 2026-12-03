@@ -6,7 +6,6 @@ Configuración ligera y minimalista basada en el compositor **Labwc** para Wayla
 
 * **Labwc**: Compositor rápido y altamente personalizable estilo Openbox con detección automática del usuario (`$USER` y `$HOME`) al instalar.
 * **Infinite Desktop (`labwc-infinite`)**: Demonio en Rust que lee directamente `/dev/input` (touchpad y ratón) y envía teclas virtuales `F13–F32` por Wayland para desplazar todas las ventanas del escritorio actual con inercia, alternar un modo infinito y regresar al origen.
-* **Zoom de pantalla**: con `Super` + pellizco de dos dedos en el touchpad o `Super` + rueda del ratón, el demonio maneja la lupa de pantalla completa de Labwc. Es una lupa: no escala ni reordena las ventanas.
 * **Centrar ventana (`Super + V`)**: coloca la ventana activa en el centro de la pantalla.
 * **Waybar Dual (`Super + B`)**: Selector interactivo en `fuzzel` para alternar entre **Barra pequeña** (bloque compacto centrado abajo), **Barra larga** (barra compacta de ancho completo abajo) u **Ocultar barra**, guardando el estado en `~/.config/waybar/estado` para mantenerlo al reiniciar o cambiar de fondo.
 * **Selector Global de Fuentes (`Super + Shift + B`)**: Menú en `fuzzel` que cambia la tipografía en `foot`, `fuzzel`, `waybar` y `fontconfig` de forma persistente entre reinicios, detectando automáticamente con `fc-list` si tienes instaladas **Xanh Mono** (Italic) o **EB Garamond**, junto con **Original (JetBrains Mono)**.
@@ -338,11 +337,7 @@ sh install.sh --with-infinite
 | `Super` + tres dedos | Desplaza las ventanas flotantes del escritorio actual. |
 | `Super` + `J` | Alterna el modo infinito. Activo: tres dedos sin `Super`, o arrastra el fondo vacío con el ratón. |
 | `Super` + `H` | Deshace el desplazamiento acumulado. Úsalo en el mismo escritorio antes de cambiar al siguiente. Las ventanas acopladas con `Super` + flechas no se mueven con el escritorio infinito. |
-| `Super` + `Ctrl` + `=` / `-` | Amplía o reduce con la lupa de pantalla completa de Labwc. |
-| `Super` + pellizco de dos dedos | Acerca o aleja con la misma lupa (requiere `labwc-infinite`). |
-| `Super` + rueda del ratón | Acerca (arriba) o aleja (abajo) con la lupa. |
 | `Super` + `V` | Centra la ventana activa. |
-| `Super` + `Ctrl` + `0` | Alterna la lupa. |
 | `Super` + `Enter` / `D` / `W` | Foot / Fuzzel / fondos. |
 | `Super` + `B` / `Shift+B` | Perfil de Waybar / selector de fuente. |
 | `Super` + `M` / `N` | Energía / gestor de red. |

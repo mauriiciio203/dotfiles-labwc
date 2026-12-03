@@ -37,7 +37,6 @@ struct Tp {
     last: Option<(f64, f64)>,
     last_fingers: usize,
     panning: bool,
-    pinch: Option<f64>, // distancia (mm) entre dos dedos en el reporte anterior
 }
 
 struct Dev {
@@ -47,7 +46,6 @@ struct Dev {
     meta: [bool; 2],
     btns: u32, // botones pulsados (BTN_LEFT.. como bits desde 0x110)
     rel: (i32, i32),
-    wheel: i32, // muescas de rueda acumuladas hasta el siguiente SYN_REPORT
     tp: Tp,
     dead: bool,
 }
@@ -83,8 +81,6 @@ struct Shared {
     inertia: Option<(f64, f64)>,
     touch_active: bool,
     anim: Option<Anim>,
-    zoom_acc: f64,   // milímetros de pellizco pendientes de convertir en pasos
-    zoom_steps: i32, // pasos de zoom por enviar (+ acercar, - alejar)
     vk: Option<VirtualKeyboard>,
     vk_retry: Instant,
     last_tick: Instant,
@@ -107,8 +103,6 @@ impl Shared {
             inertia: None,
             touch_active: false,
             anim: None,
-            zoom_acc: 0.0,
-            zoom_steps: 0,
             vk: None,
             vk_retry: now,
             last_tick: now,
@@ -152,7 +146,6 @@ impl Shared {
     fn busy(&self) -> bool {
         self.inertia.is_some()
             || self.anim.is_some()
-            || self.zoom_steps != 0
             || self.pending.0.abs() >= 1.0
             || self.pending.1.abs() >= 1.0
     }
@@ -185,7 +178,6 @@ impl Shared {
             self.anim = if t >= 1.0 { None } else { Some(a) };
         }
         self.flush();
-        self.flush_zoom();
     }
 
     fn flush(&mut self) {
@@ -225,58 +217,6 @@ impl Shared {
         }
     }
 
-    /// Conecta el teclado virtual si hace falta. `false` si no hay conexión.
-    fn ensure_vk(&mut self) -> bool {
-        if self.vk.is_none() && Instant::now() >= self.vk_retry {
-            match VirtualKeyboard::connect() {
-                Ok(v) => self.vk = Some(v),
-                Err(e) => {
-                    eprintln!("labwc-infinite: sin teclado virtual: {e}");
-                    self.vk_retry = Instant::now() + Duration::from_secs(2);
-                }
-            }
-        }
-        self.vk.is_some()
-    }
-
-    /// Suma milímetros de pellizco (>0 separar dedos = acercar) y los convierte en pasos.
-    fn add_zoom(&mut self, dmm: f64) {
-        if !dmm.is_finite() {
-            return;
-        }
-        self.zoom_acc += dmm;
-        let step = self.cfg.zoom_pinch_mm;
-        let n = (self.zoom_acc / step).trunc();
-        if n != 0.0 {
-            self.zoom_acc -= n * step;
-            self.zoom_steps = (self.zoom_steps + n as i32).clamp(-40, 40);
-        }
-    }
-
-    /// Envía los pasos de zoom pendientes (F33 / F34 -> ZoomIn / ZoomOut de Labwc).
-    fn flush_zoom(&mut self) {
-        if self.zoom_steps == 0 {
-            return;
-        }
-        let n = self.zoom_steps.clamp(-4, 4);
-        self.zoom_steps -= n;
-        if !self.ensure_vk() {
-            self.zoom_steps = 0;
-            return;
-        }
-        let key = if n > 0 { keys::KEY_ZOOM_IN } else { keys::KEY_ZOOM_OUT };
-        let taps = vec![key; n.unsigned_abs() as usize];
-        let Some(vk) = self.vk.as_mut() else {
-            return;
-        };
-        if let Err(e) = vk.tap(&taps) {
-            eprintln!("labwc-infinite: error enviando zoom: {e}");
-            self.vk = None;
-            self.vk_retry = Instant::now() + Duration::from_secs(1);
-            self.zoom_steps = 0;
-        }
-    }
-
     fn set_infinite(&mut self, on: bool) {
         if self.infinite == on {
             return;
@@ -311,7 +251,6 @@ fn open_dev(path: PathBuf) -> Option<Dev> {
         last: None,
         last_fingers: 0,
         panning: false,
-        pinch: None,
     };
     let mut meta = [false; 2];
     if o.kind == Kind::Touchpad {
@@ -328,7 +267,7 @@ fn open_dev(path: PathBuf) -> Option<Dev> {
     if o.kind == Kind::Keyboard {
         meta = [evdev::key_is_down(&o.file, evdev::KEY_LEFTMETA), evdev::key_is_down(&o.file, evdev::KEY_RIGHTMETA)];
     }
-    Some(Dev { path, file: o.file, kind: o.kind, meta, btns: 0, rel: (0, 0), wheel: 0, tp, dead: false })
+    Some(Dev { path, file: o.file, kind: o.kind, meta, btns: 0, rel: (0, 0), tp, dead: false })
 }
 
 fn handle_events(d: &mut Dev, evs: &[Ev], sh: &mut Shared) {
@@ -387,7 +326,6 @@ fn handle_events(d: &mut Dev, evs: &[Ev], sh: &mut Shared) {
             (evdev::EV_REL, Kind::Mouse) => match e.code {
                 evdev::REL_X => d.rel.0 += e.value,
                 evdev::REL_Y => d.rel.1 += e.value,
-                evdev::REL_WHEEL => d.wheel += e.value,
                 _ => {}
             },
             (evdev::EV_ABS, Kind::Touchpad) => {
@@ -422,10 +360,8 @@ fn handle_events(d: &mut Dev, evs: &[Ev], sh: &mut Shared) {
                 d.tp.slots = [Slot::default(); MAX_SLOTS];
                 d.tp.tool = 0;
                 d.tp.last = None;
-                d.tp.pinch = None;
                 d.btns = 0;
                 d.rel = (0, 0);
-                d.wheel = 0;
             }
             (evdev::EV_SYN, _) if e.code == evdev::SYN_REPORT => on_report(d, sh),
             _ => {}
@@ -437,21 +373,6 @@ fn on_report(d: &mut Dev, sh: &mut Shared) {
     match d.kind {
         Kind::Touchpad => {
             let fingers = d.fingers();
-            // Pellizco de dos dedos con Super: zoom de pantalla (no captura nada: las apps lo siguen recibiendo).
-            if sh.cfg.zoom && sh.super_down && d.tp.mt && fingers == 2 && d.btns == 0 {
-                let mut it = d.tp.slots.iter().filter(|s| s.active && s.has_x && s.has_y);
-                if let (Some(a), Some(b)) = (it.next(), it.next()) {
-                    let dx = (a.x - b.x) as f64 / d.tp.mm_x;
-                    let dy = (a.y - b.y) as f64 / d.tp.mm_y;
-                    let dist = (dx * dx + dy * dy).sqrt();
-                    if let Some(prev) = d.tp.pinch {
-                        sh.add_zoom(dist - prev);
-                    }
-                    d.tp.pinch = Some(dist);
-                }
-            } else {
-                d.tp.pinch = None;
-            }
             let gesture = fingers == 3 && d.btns == 0 && (sh.super_down || sh.infinite);
             let cen = if d.tp.mt {
                 let (mut n, mut sx, mut sy) = (0.0, 0.0, 0.0);
@@ -488,10 +409,6 @@ fn on_report(d: &mut Dev, sh: &mut Shared) {
         }
         Kind::Mouse => {
             let (rx, ry) = std::mem::take(&mut d.rel);
-            let wheel = std::mem::take(&mut d.wheel);
-            if wheel != 0 && sh.cfg.zoom && sh.super_down {
-                sh.zoom_steps = (sh.zoom_steps + wheel).clamp(-40, 40);
-            }
             let mask = sh.cfg.mouse_buttons.iter().fold(0u32, |m, c| m | 1 << (c - 0x110));
             let pressed = d.btns & mask != 0;
             if !pressed {
@@ -747,8 +664,7 @@ mod tests {
             last: None,
             last_fingers: 0,
             panning: false,
-            pinch: None,
-        };
+            };
         Dev {
             path: "/dev/null".into(),
             file: File::open("/dev/null").unwrap(),
@@ -757,7 +673,6 @@ mod tests {
             meta: [false; 2],
             btns: 0,
             rel: (0, 0),
-            wheel: 0,
             tp,
             dead: false,
         }
@@ -968,55 +883,5 @@ mod tests {
         s.home();
         let a = s.anim.unwrap();
         assert_eq!(a.target, (-300.0, 120.0));
-    }
-    fn pinch_events(x0: i32, x1: i32) -> Vec<Ev> {
-        vec![
-            ev(EV_ABS, ABS_MT_SLOT, 0),
-            ev(EV_ABS, ABS_MT_POSITION_X, x0),
-            ev(EV_ABS, ABS_MT_SLOT, 1),
-            ev(EV_ABS, ABS_MT_POSITION_X, x1),
-            ev(EV_SYN, SYN_REPORT, 0),
-        ]
-    }
-
-    #[test]
-    fn pinch_with_super_zooms_in_and_out() {
-        let (mut d, mut s) = (dev(Kind::Touchpad, true), sh());
-        s.super_down = true;
-        handle_events(&mut d, &touch_down(2, 1000, 1000), &mut s);
-        assert_eq!(s.zoom_steps, 0, "tocar no hace zoom");
-        // de 15 mm a 45 mm: 30 mm / 6 mm por paso = 5 pasos
-        handle_events(&mut d, &pinch_events(700, 1600), &mut s);
-        assert_eq!(s.zoom_steps, 5);
-        handle_events(&mut d, &pinch_events(1000, 1300), &mut s);
-        assert_eq!(s.zoom_steps, 0, "volver a juntar los dedos deshace los pasos");
-        assert_eq!(s.pending, (0.0, 0.0), "el pellizco no desplaza ventanas");
-    }
-
-    #[test]
-    fn pinch_needs_super_and_zoom_enabled() {
-        let (mut d, mut s) = (dev(Kind::Touchpad, true), sh());
-        handle_events(&mut d, &touch_down(2, 1000, 1000), &mut s);
-        handle_events(&mut d, &pinch_events(700, 1600), &mut s);
-        assert_eq!(s.zoom_steps, 0, "sin Super no hay zoom");
-        let (mut d, mut s) = (dev(Kind::Touchpad, true), sh());
-        s.cfg.zoom = false;
-        s.super_down = true;
-        handle_events(&mut d, &touch_down(2, 1000, 1000), &mut s);
-        handle_events(&mut d, &pinch_events(700, 1600), &mut s);
-        assert_eq!(s.zoom_steps, 0, "zoom = no lo desactiva");
-    }
-
-    #[test]
-    fn super_wheel_zooms_mouse() {
-        let (mut d, mut s) = (dev(Kind::Mouse, false), sh());
-        handle_events(&mut d, &[ev(EV_REL, REL_WHEEL, 1), ev(EV_SYN, SYN_REPORT, 0)], &mut s);
-        assert_eq!(s.zoom_steps, 0, "sin Super la rueda es solo scroll");
-        s.super_down = true;
-        handle_events(&mut d, &[ev(EV_REL, REL_WHEEL, 1), ev(EV_SYN, SYN_REPORT, 0)], &mut s);
-        assert_eq!(s.zoom_steps, 1);
-        handle_events(&mut d, &[ev(EV_REL, REL_WHEEL, -2), ev(EV_SYN, SYN_REPORT, 0)], &mut s);
-        assert_eq!(s.zoom_steps, -1);
-        assert!(s.busy(), "hay pasos de zoom pendientes");
     }
 }

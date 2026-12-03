@@ -14,7 +14,6 @@ pub const SYN_REPORT: u16 = 0;
 pub const SYN_DROPPED: u16 = 3;
 pub const REL_X: u16 = 0;
 pub const REL_Y: u16 = 1;
-pub const REL_WHEEL: u16 = 8;
 pub const ABS_X: u16 = 0;
 pub const ABS_Y: u16 = 1;
 pub const ABS_MT_SLOT: u16 = 0x2f;
