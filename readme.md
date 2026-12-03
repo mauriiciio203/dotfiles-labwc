@@ -318,7 +318,7 @@ Opciones: `--no-deps` (no instala paquetes), `--no-system` (no toca grupos ni se
 
 El instalador pide `doas` o `sudo` solo para paquetes, grupos y servicios. No lo ejecutes como root.
 
-## Instalación y prueba (solo dotfiles)
+## Instalación
 
 Labwc **0.9.2 o posterior**. Con Infinite Desktop, también Cargo/Rust **1.75 o posterior** y un enlazador C. `sh install.sh --with-infinite` o `--without-infinite` instalan solo los dotfiles: usan `HOME` con las rutas XDG por defecto, no tocan `/etc`, no necesitan root y no cambian permisos de apagado. Si tu configuración es un árbol de enlaces administrado por Home Manager, integra los archivos allí en vez de ejecutar este instalador encima.
 
@@ -328,10 +328,6 @@ cd dotfiles-labwc
 cargo test --locked --manifest-path labwc-infinite/Cargo.toml
 sh install.sh --with-infinite
 ```
-
-Guarda el **ID de copia** que imprime el instalador. Cierra sesión y vuelve a entrar: recargar Labwc no vuelve a ejecutar `autostart`. El instalador reemplaza los archivos administrados, pero guarda una copia de cada archivo previo, conserva la preferencia de barra/fuente y respeta la configuración existente del demonio. `sh install.sh --without-infinite` instala los dotfiles sin arrancar el demonio ni asignar sus atajos. Para volver a tu instalación previa: `sh install.sh --restore ID`; después vuelve a iniciar sesión. Hazlo solo con la copia correspondiente a esta instalación.
-
-Los módulos de Waybar se editan por separado en `~/.config/waybar/modules.json`; cada perfil mantiene su JSON y CSS. El alto es un mínimo sujeto a GTK; `bar-aplicar` calcula el tamaño de fuente como dos tercios del alto configurado, con 8 px como mínimo (17 px para los 26 px de serie). No se usan márgenes laterales fijos para centrar la barra pequeña.
 
 ## Atajos
 
