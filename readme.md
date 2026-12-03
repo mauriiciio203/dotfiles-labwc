@@ -317,7 +317,7 @@ Opciones: `--no-deps` (no instala paquetes), `--no-system` (no toca grupos ni se
 
 El instalador pide `doas` o `sudo` solo para paquetes, grupos y servicios. No lo ejecutes como root.
 
-## Instalación
+## Instalación de infinite desktop
 
 Labwc **0.9.2 o posterior**. Con Infinite Desktop, también Cargo/Rust **1.75 o posterior** y un enlazador C. `sh install.sh --with-infinite` o `--without-infinite` instalan solo los dotfiles: usan `HOME` con las rutas XDG por defecto, no tocan `/etc`, no necesitan root y no cambian permisos de apagado. Si tu configuración es un árbol de enlaces administrado por Home Manager, integra los archivos allí en vez de ejecutar este instalador encima.
 
