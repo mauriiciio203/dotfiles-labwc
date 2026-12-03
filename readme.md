@@ -327,6 +327,7 @@ cd dotfiles-labwc
 cargo test --locked --manifest-path labwc-infinite/Cargo.toml
 sh install.sh --with-infinite
 ```
+IMPORTANTE: SE RECOMIENDA REINICIAR DESDE DE TERMINAR LOS CAMBIOS (no sucede nada si no lo haces pero se recomienda por algunos process como el audio)
 
 ## Atajos
 
