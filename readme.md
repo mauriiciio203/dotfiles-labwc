@@ -4,6 +4,23 @@ Configuración ligera y minimalista basada en el compositor **Labwc** para Wayla
 
 ---
 
+## ⚡ Instalación rápida (un solo comando)
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mauriiciio203/dotfiles-labwc/main/bootstrap.sh | bash
+```
+
+`bootstrap.sh` detecta el gestor de paquetes, instala `git` y `ca-certificates` si faltan, clona o actualiza `~/dotfiles-labwc` y lanza `install.sh` de forma interactiva (`</dev/tty`).
+
+| Distro | Automatiza |
+|--------|------------|
+| **Arch** | `pacman -Sy`, paquetes oficiales, `yay-bin` si falta, AUR (`python-pywal`, `eb-garamond`), `NetworkManager`, `polkit` y unidades de usuario PipeWire/WirePlumber. |
+| **Void** | `xbps-install -Su`, paquetes oficiales (`pywal`, `seatd`, etc.), `dbus`/`seatd` en runit y `NetworkManager` sin cortar la conexión si detecta `dhcpcd`/`wpa_supplicant`. |
+| **Alpine** | Habilita `community`, `apk update`, paquetes oficiales, compila `cava` si falta y configura `dbus`, `seatd` y `NetworkManager` con OpenRC. |
+| **NixOS** | Solo copia dotfiles y compila `labwc-infinite`; paquetes y servicios se declaran en `configuration.nix` (ver abajo). |
+
+---
+
 ## 🚀 Características
 
 | Componente | Descripción |
@@ -25,11 +42,11 @@ Configuración ligera y minimalista basada en el compositor **Labwc** para Wayla
 ### Core (todas las distros)
 - **Wayland/Barra**: `labwc`, `waybar`, `foot`, `fuzzel`, `swaybg`
 - **Infinite Desktop**: `rust`, `cargo`, compilador C (`build-base`/`base-devel`/`gcc`), grupo `input`
-- **Tematización**: `pywal` (pip), `imagemagick`, `fzf`, `chafa`, `psmisc`, `fontconfig`, `libnotify`, `python3`, `python3-pip`
-- **Audio/Capturas**: `pipewire`, `wireplumber`, `pipewire-pulse`, `pipewire-alsa`, `alsa-utils`, `grim`, `slurp`
-- **Sistema/Portales**: `xdg-desktop-portal`, `xdg-desktop-portal-wlr`, `dbus`, `dbus-x11`, `networkmanager`
-- **Utilidades**: `htop`, `cava`, `pfetch`, `fastfetch`, `git`, `curl`
-- **Fuentes obligatorias**: `JetBrains Mono` — incluidas para selector: `Xanh Mono`, `EB Garamond`
+- **Tematización**: `pywal` (`python-pywal` en Arch/AUR, `pywal` en Void, pip en Alpine), `imagemagick`, `fzf`, `chafa`, `psmisc`, `fontconfig`, `libnotify`, `python3`, `python3-pip`
+- **Audio/Capturas**: `pipewire`, `pipewire-pulse`/`alsa-pipewire`, `pipewire-audio` (Arch), `pipewire-alsa`, `wireplumber` (`wpctl`), `alsa-utils`, `realtime-privileges` (Arch, grupo `realtime`), `grim`, `slurp`
+- **Sistema/Portales**: `xdg-desktop-portal`, `xdg-desktop-portal-wlr`, `dbus`, `dbus-x11`, `networkmanager`/`networkmanager-tui`, `seatd` o `elogind`, `polkit` (Arch)
+- **Utilidades**: `htop`, `cava`, `pfetch`/`pfetch-rs`, `fastfetch`, `git`, `curl`, `ca-certificates`, `iproute2` (`ip`), `util-linux` (`flock`), `procps-ng` (`pgrep`), `ydotool` (Arch, opcional)
+- **Fuentes**: `JetBrains Mono` (paquete o descarga), `EB Garamond` (paquete/AUR o descarga), `Xanh Mono` (descarga desde Google Fonts)
 
 ---
 
@@ -43,16 +60,20 @@ doas apk add \
   pipewire wireplumber pipewire-pulse pipewire-alsa alsa-utils \
   grim slurp \
   xdg-desktop-portal xdg-desktop-portal-wlr dbus dbus-x11 \
-  networkmanager networkmanager-tui htop fastfetch \
-  font-jetbrains-mono font-eb-garamond git curl \
-  cargo rust build-base
+  networkmanager networkmanager-tui networkmanager-openrc dbus-openrc \
+  seatd seatd-openrc util-linux procps-ng libxml2-utils iproute2 \
+  htop fastfetch font-jetbrains-mono font-eb-garamond \
+  git curl ca-certificates cargo rust build-base
 ```
 
 ```sh
 doas addgroup "$USER" audio
 doas addgroup "$USER" video
 doas addgroup "$USER" input
+doas addgroup "$USER" seat
 ```
+
+> Alpine: `pipewire-pulse` y `pipewire-alsa` son paquetes separados. El autostart de Labwc arranca PipeWire, WirePlumber y PipeWire-Pulse dentro de la sesión de usuario.
 
 ```sh
 python3 -m pip install --user --break-system-packages pywal
@@ -65,9 +86,9 @@ doas mv /tmp/pfetch /usr/local/bin/pfetch
 ```
 
 ```sh
-doas apk add cmake fftw-dev alsa-lib-dev pulseaudio-dev pipewire-dev iniparser-dev ncurses-dev autoconf automake libtool
+doas apk add cmake fftw-dev alsa-lib-dev pulseaudio-dev pipewire-dev iniparser-dev ncurses-dev autoconf automake libtool pkgconf
 git clone https://github.com/karlstav/cava.git /tmp/cava
-cd /tmp/cava && ./autogen.sh && ./configure && make -j"$(nproc)" && doas make install
+cd /tmp/cava && ./autogen.sh && ./configure && make -j"$(nproc 2>/dev/null || echo 2)" && doas make install
 cd - && rm -rf /tmp/cava
 
 mkdir -p "$HOME/.config/cava"
@@ -102,8 +123,10 @@ fc-cache -fv
 
 ```sh
 doas rc-update add dbus default
+doas rc-update add seatd default
 doas rc-update add networkmanager default
 doas rc-service dbus start
+doas rc-service seatd start
 doas rc-service networkmanager start
 ```
 
@@ -115,30 +138,35 @@ doas rc-service networkmanager start
 sudo pacman -S --needed \
   labwc waybar foot fuzzel swaybg \
   fzf chafa imagemagick psmisc fontconfig libnotify python python-pip \
-  pipewire wireplumber pipewire-pulse pipewire-alsa alsa-utils \
+  pipewire pipewire-audio pipewire-pulse pipewire-alsa wireplumber alsa-utils \
   grim slurp \
   xdg-desktop-portal xdg-desktop-portal-wlr dbus \
-  networkmanager htop cava fastfetch \
-  ttf-jetbrains-mono ttf-xanh-mono ttf-eb-garamond git curl \
+  networkmanager polkit htop cava fastfetch pfetch-rs ydotool realtime-privileges \
+  util-linux procps-ng iproute2 libxml2 \
+  ttf-jetbrains-mono git curl ca-certificates \
   rust base-devel
 ```
 
 ```sh
-sudo usermod -aG input "$USER"
+sudo usermod -aG input,realtime "$USER"
 ```
 
 ```sh
-sudo systemctl enable --now dbus NetworkManager
+sudo systemctl enable --now NetworkManager
+sudo systemctl start polkit
+systemctl --user enable --now pipewire.socket pipewire-pulse.socket wireplumber.service
 ```
 
 ```sh
-if ! command -v yay >/dev/null 2>&1; then
+if ! command -v yay >/dev/null 2>&1 && ! command -v paru >/dev/null 2>&1; then
   sudo pacman -S --needed git base-devel
-  git clone https://aur.archlinux.org/yay.git
-  cd yay && makepkg -si && cd .. && rm -rf yay
+  git clone https://aur.archlinux.org/yay-bin.git /tmp/yay-bin
+  cd /tmp/yay-bin && makepkg -si && cd - && rm -rf /tmp/yay-bin
 fi
-yay -S --needed python-pywal pfetch-rs
+yay -S --needed python-pywal eb-garamond
 ```
+
+> **Fuentes**: `ttf-jetbrains-mono` viene de los repos oficiales; `eb-garamond` de AUR. `Xanh Mono` no está empaquetada y `install.sh` la descarga desde Google Fonts si falta.
 
 > **Nota**: El menú de energía detecta `loginctl`, `sudo` o `doas` automáticamente. En Arch los portales están en `/usr/lib/` (no `/usr/libexec/`).
 
@@ -153,33 +181,29 @@ sudo xbps-install -S \
   pipewire wireplumber alsa-pipewire alsa-utils \
   grim slurp \
   xdg-desktop-portal xdg-desktop-portal-wlr dbus dbus-x11 \
-  NetworkManager htop cava pfetch fastfetch \
-  nerd-fonts-ttf font-eb-garamond git curl \
+  NetworkManager seatd htop cava pfetch fastfetch pywal \
+  util-linux procps-ng iproute2 libxml2 git curl ca-certificates \
   rust cargo base-devel
 ```
 
 ```sh
-sudo usermod -aG audio,video,input "$USER"
+sudo usermod -aG audio,video,input,seat "$USER"
 sudo mkdir -p /etc/alsa/conf.d
 sudo ln -sf /usr/share/alsa/alsa.conf.d/50-pipewire.conf /etc/alsa/conf.d/
 sudo ln -sf /usr/share/alsa/alsa.conf.d/99-pipewire-default.conf /etc/alsa/conf.d/
 ```
 
-```sh
-python3 -m pip install --user --break-system-packages pywal
-```
+> Void: el paquete `pipewire` ya incluye `pipewire-pulse`; `alsa-pipewire` aporta la compatibilidad ALSA. El autostart de Labwc inicia PipeWire y WirePlumber en la sesión de usuario.
 
-```sh
-mkdir -p "$HOME/.local/share/fonts"
-curl -fL "https://github.com/google/fonts/raw/main/ofl/xanhmono/XanhMono-Regular.ttf" -o "$HOME/.local/share/fonts/XanhMono-Regular.ttf"
-curl -fL "https://github.com/google/fonts/raw/main/ofl/xanhmono/XanhMono-Italic.ttf" -o "$HOME/.local/share/fonts/XanhMono-Italic.ttf"
-fc-cache -fv
-```
+> `install.sh` descarga `JetBrains Mono`, `EB Garamond` y `Xanh Mono` en `~/.local/share/fonts` si no están disponibles.
 
 ```sh
 sudo ln -sf /etc/sv/dbus /var/service/
+sudo ln -sf /etc/sv/seatd /var/service/
 sudo ln -sf /etc/sv/NetworkManager /var/service/
 ```
+
+> Si usas `dhcpcd` o `wpa_supplicant` en `/var/service/`, no actives `NetworkManager` a la vez: retira esos enlaces primero para evitar conflictos.
 
 ---
 
@@ -195,6 +219,7 @@ Agrega a `/etc/nixos/configuration.nix`:
 
   networking.networkmanager.enable = true;
   services.dbus.enable = true;
+  security.rtkit.enable = true;
 
   services.pipewire = {
     enable = true;
@@ -208,14 +233,16 @@ Agrega a `/etc/nixos/configuration.nix`:
 
   environment.systemPackages = with pkgs; [
     labwc waybar foot fuzzel swaybg
-    python3Packages.pywal imagemagick fzf chafa psmisc fontconfig libnotify python3
-    grim slurp htop cava pfetch pfetch-rs fastfetch alsa-utils
+    pywal imagemagick fzf chafa psmisc fontconfig libnotify python3
+    grim slurp htop cava pfetch-rs fastfetch alsa-utils ydotool
     rustc cargo gcc git curl
   ];
 
-  fonts.packages = with pkks; [ jetbrains-mono xanh-mono eb-garamond ];
+  fonts.packages = with pkgs; [ jetbrains-mono eb-garamond ];
 }
 ```
+
+> Nixpkgs no empaqueta `Xanh Mono`; `install.sh` la descarga en `~/.local/share/fonts` si falta.
 
 ```sh
 sudo nixos-rebuild switch
@@ -224,6 +251,12 @@ sudo nixos-rebuild switch
 ---
 
 ## ⚡ Instalación automática (recomendada)
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mauriiciio203/dotfiles-labwc/main/bootstrap.sh | bash
+```
+
+También puedes hacerlo manualmente:
 
 ```sh
 git clone https://github.com/mauriiciio203/dotfiles-labwc.git
@@ -235,9 +268,10 @@ sh install.sh
 
 1. **Detecta la distro** (Alpine, Arch, Void; en NixOS solo instala dotfiles)
 2. **Respaldar red** en `~/.local/state/poemwc/network/ID` (NetworkManager, wpa_supplicant, interfaces, resolv.conf, estado de interfaces)
-3. **Instala dependencias** (paquetes oficiales + pywal + pfetch + Xanh Mono + cava; en Alpine compila cava si no está en repos)
-4. **Instala dotfiles** con copia reversible, config de cava y compila `labwc-infinite`
-5. **Configura sistema** (grupos audio/video/input, servicios D-Bus/audio, red — **al final** para no cortar conexión)
+3. **Instala dependencias** (paquetes oficiales, AUR en Arch con `yay-bin` automático, pywal, pfetch, cava y fuentes que falten)
+4. **Instala dotfiles** con respaldo fechado en `~/.dotfiles-backup-YYYYMMDD-HHMMSS`, `chmod +x` en `~/.local/bin`, e inicializa pywal con un wallpaper por defecto para que Waybar/foot/fuzzel tengan color desde el primer inicio
+5. **Compila `labwc-infinite`** si Cargo está disponible (sin escribir `target/` dentro del repo)
+6. **Configura sistema** (grupos audio/video/input/seat, D-Bus/audio, `seatd` o `elogind`, `NetworkManager` y `polkit`; red **al final** para no cortar conexión)
 
 ### Gestión de red (segura)
 - Si NetworkManager ya está activo → **no se toca**
@@ -327,9 +361,12 @@ dotfiles-labwc/
 │   └── ...
 ├── .local/bin/            # Scripts (bar-selector, fuente-selector, wal-waybar, poem-process, etc.)
 ├── labwc-infinite/        # Demonio Infinite Desktop (Rust)
+├── bootstrap.sh           # Instalador remoto de un solo comando
 ├── install.sh             # Instalador principal
 └── readme.md              # Este archivo
 ```
+
+Los respaldos legibles de la configuración previa quedan en `~/.dotfiles-backup-YYYYMMDD-HHMMSS/`; los respaldos reversibles para `--restore` quedan en `~/.local/state/poemwc/backups/`.
 
 ---
 
