@@ -18,7 +18,7 @@ fn usage() -> ! {
         "labwc-infinite {}\n\n\
          USO:\n  \
          labwc-infinite daemon [--config RUTA]   inicia el demonio (poner en autostart)\n  \
-         labwc-infinite ctl COMANDO              toggle | on | off | home | pan DX DY | status | quit\n  \
+         labwc-infinite ctl COMANDO              toggle | on | off | home | reset | pan DX DY | status | quit\n  \
          labwc-infinite print-keybinds [--minimal] [--bin RUTA]\n                                          \
          bloque <keybind> para rc.xml\n  \
          labwc-infinite print-mouse [--fragment] [--bin RUTA]  bloque <mouse> para rc.xml\n  \
@@ -59,6 +59,34 @@ fn print_keybinds(minimal: bool, bin: &str) {
             keys::keysym_name(i)
         );
     }
+    // Variante Shift: mueve SOLO la ventana activa. El demonio la usa para
+    // colocar cada baldosa; las F13..F32 sin Shift siguen moviendo el lienzo.
+    for i in 0..keys::NKEYS {
+        let (dx, dy) = keys::key_delta(i);
+        println!(
+            r#"    <keybind key="S-{}"><action name="MoveRelative" x="{dx}" y="{dy}" /></keybind>"#,
+            keys::keysym_name(i)
+        );
+    }
+    // Variante Ctrl: recorta SOLO la ventana activa. El valor va en negativo
+    // porque labwc suma el ajuste al lado correspondiente (positivo agranda).
+    for i in 0..keys::NKEYS {
+        let dir = i / keys::SIZES.len();
+        let step = keys::SIZES[i % keys::SIZES.len()];
+        let arg = ["left", "right", "top", "bottom"][dir];
+        println!(
+            r#"    <keybind key="C-{}"><action name="ResizeRelative" {arg}="-{step}" /></keybind>"#,
+            keys::keysym_name(i)
+        );
+    }
+    println!("    <!-- Teclas internas de reset y mosaico (las pulsa el demonio) -->");
+    println!(
+        r#"    <keybind key="F33"><action name="ForEach"><query desktop="current" /><then><action name="UnSnap" /><action name="UnMaximize" /></then></action></keybind>"#
+    );
+    println!(
+        r#"    <keybind key="F34"><action name="NextWindowImmediate" workspace="current" output="all" /></keybind>"#
+    );
+    println!(r#"    <keybind key="F35"><action name="SnapToEdge" direction="center" /></keybind>"#);
     println!("    {END}");
 }
 
@@ -119,6 +147,7 @@ fn main() {
         }
         Some("print-mouse") => print_mouse(&flag("--bin").unwrap_or_else(|| "labwc-infinite".into()), args.iter().any(|a| a == "--fragment")),
         Some("print-config") => print!("{}", config::EXAMPLE),
+        Some("print-keymap") => print!("{}", keys::keymap()),
         Some("--version") | Some("-V") => println!("labwc-infinite {}", env!("CARGO_PKG_VERSION")),
         _ => usage(),
     }

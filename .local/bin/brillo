@@ -1,0 +1,148 @@
+#!/bin/sh
+# Poemwc — control de brillo multi-distro.
+#
+# Uso:
+#   brillo up [paso]      sube el brillo (5% por defecto)
+#   brillo down [paso]    baja el brillo
+#   brillo set 40         fija el brillo al 40%
+#   brillo get            imprime el porcentaje actual
+#   brillo menu           menú rápido con fuzzel (si está instalado)
+#
+# Orden de detección: brightnessctl → light → backlight (FreeBSD) →
+# wsconsctl (OpenBSD/NetBSD) → sysfs (/sys/class/backlight) → xbacklight.
+set -u
+
+PATH="${HOME:-/tmp}/.local/bin:${PATH:-/usr/local/bin:/usr/bin:/bin}"
+action=${1:-get}
+step=${2:-5}
+
+has() { command -v "$1" >/dev/null 2>&1; }
+notify() { has notify-send && notify-send -a "Brillo" -t 1200 "$@" >/dev/null 2>&1 || :; }
+
+# Ejecuta con privilegios solo si ya están disponibles sin contraseña.
+priv_n() {
+    if [ "$(id -u)" -eq 0 ]; then "$@"; return $?; fi
+    if has sudo && sudo -n "$@" 2>/dev/null; then return 0; fi
+    if has doas && doas -n "$@" 2>/dev/null; then return 0; fi
+    if has pkexec && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then pkexec "$@"; return $?; fi
+    return 1
+}
+
+sysfs_dev() {
+    for d in /sys/class/backlight/*; do
+        [ -r "$d/max_brightness" ] && { printf '%s\n' "$d"; return 0; }
+    done
+    return 1
+}
+
+sysfs_get() {
+    d=$1
+    cur=$(cat "$d/brightness" 2>/dev/null || echo 0)
+    max=$(cat "$d/max_brightness" 2>/dev/null || echo 1)
+    [ "$max" -gt 0 ] 2>/dev/null || max=1
+    echo $((cur * 100 / max))
+}
+
+sysfs_set() {
+    d=$1; pct=$2
+    max=$(cat "$d/max_brightness" 2>/dev/null || echo 1)
+    [ "$max" -gt 0 ] 2>/dev/null || max=1
+    val=$((max * pct / 100))
+    [ "$val" -ge 1 ] || val=1
+    if [ -w "$d/brightness" ]; then
+        printf '%s\n' "$val" > "$d/brightness" 2>/dev/null && return 0
+    fi
+    # udev + grupo video deberían permitirlo; si no, intenta sin contraseña.
+    priv_n sh -c 'printf "%s\n" "$1" > "$2"' sh "$val" "$d/brightness" && return 0
+    return 1
+}
+
+# Ajusta un porcentaje absoluto con la herramienta disponible.
+set_pct() {
+    pct=$1
+    [ "$pct" -lt 1 ] 2>/dev/null && pct=1
+    [ "$pct" -gt 100 ] 2>/dev/null && pct=100
+    if has brightnessctl; then
+        brightnessctl set "${pct}%" >/dev/null 2>&1 && { echo "$pct"; return 0; }
+    fi
+    if has light; then
+        light -S "$pct" >/dev/null 2>&1 && { echo "$pct"; return 0; }
+    fi
+    if has backlight; then
+        backlight -s "$pct" >/dev/null 2>&1 && { echo "$pct"; return 0; }
+    fi
+    if has wsconsctl; then
+        priv_n wsconsctl "display.brightness=$pct" >/dev/null 2>&1 && { echo "$pct"; return 0; }
+    fi
+    if d=$(sysfs_dev); then
+        sysfs_set "$d" "$pct" && { echo "$pct"; return 0; }
+    fi
+    if has xbacklight; then
+        xbacklight -set "$pct" >/dev/null 2>&1 && { echo "$pct"; return 0; }
+    fi
+    return 1
+}
+
+get_pct() {
+    if has brightnessctl; then
+        brightnessctl -m 2>/dev/null | awk -F, '{gsub(/%/,"",$4); print $4; exit}' && return 0
+    fi
+    if has light; then
+        light -G 2>/dev/null | awk '{printf "%d\n", $1; exit}' && return 0
+    fi
+    if has backlight; then
+        backlight 2>/dev/null | awk '{printf "%d\n", $1; exit}' && return 0
+    fi
+    if has wsconsctl; then
+        wsconsctl display.brightness 2>/dev/null | sed -n 's/.*=//p' | awk '{print $1; exit}' && return 0
+    fi
+    if d=$(sysfs_dev); then
+        sysfs_get "$d"
+        return 0
+    fi
+    if has xbacklight; then
+        xbacklight -get 2>/dev/null | awk '{printf "%d\n", $1; exit}' && return 0
+    fi
+    return 1
+}
+
+current=$(get_pct 2>/dev/null || echo "")
+case "$action" in
+    up)
+        if [ -n "$current" ]; then target=$((current + step)); else target=50; fi
+        [ "$target" -le 100 ] || target=100
+        ;;
+    down)
+        if [ -n "$current" ]; then target=$((current - step)); else target=50; fi
+        [ "$target" -ge 1 ] || target=1
+        ;;
+    set)
+        target=${2:-50}
+        ;;
+    get)
+        [ -n "$current" ] && { echo "$current"; exit 0; }
+        echo "sin-controlador" >&2; exit 1 ;;
+    menu)
+        if ! has fuzzel; then
+            echo "fuzzel no está instalado" >&2
+            exit 1
+        fi
+        options=$(printf '%s\n' 10 20 30 40 50 60 70 80 90 100)
+        sel=$(printf '%s\n' "$options" | fuzzel --dmenu --prompt "Brillo % > " --lines 10)
+        [ -n "${sel:-}" ] || exit 0
+        target=$sel
+        ;;
+    *)
+        echo "uso: ${0##*/} {up|down|set N|get|menu}" >&2
+        exit 2 ;;
+esac
+
+case "$target" in ''|*[!0-9]*) echo "valor inválido: $target" >&2; exit 2;; esac
+if result=$(set_pct "$target"); then
+    notify "Brillo ${result}%"
+    echo "$result"
+    exit 0
+fi
+notify "No se pudo ajustar el brillo" "Revisa /sys/class/backlight o los permisos del grupo video."
+echo "No se pudo ajustar el brillo (¿permisos de /sys/class/backlight?)" >&2
+exit 1

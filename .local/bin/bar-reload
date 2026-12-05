@@ -1,0 +1,23 @@
+#!/bin/sh
+# Recarga Waybar sin reiniciar el proceso (SIGUSR2) para no liberar su
+# zona exclusiva y no mover ventanas flotantes/acopladas.
+set -u
+if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    exec "$HOME/.local/bin/bar-aplicar"
+fi
+state="$XDG_RUNTIME_DIR/poemwc-${WAYLAND_DISPLAY##*/}"
+pidfile="$state/waybar.pid"
+pid=
+if [ -r "$pidfile" ]; then
+    IFS=' ' read -r p b < "$pidfile" || :
+    case "$p" in ''|*[!0-9]*) ;; *)
+        if [ -z "${b:-}" ] || [ "$(awk '{print $22}' "/proc/$p/stat" 2>/dev/null || :)" = "$b" ]; then
+            pid=$p
+        fi ;;
+    esac
+fi
+[ -n "$pid" ] || pid=$(pgrep -x waybar 2>/dev/null | head -n1 || :)
+if [ -n "$pid" ] && kill -USR2 "$pid" 2>/dev/null; then
+    exit 0
+fi
+exec "$HOME/.local/bin/bar-aplicar"

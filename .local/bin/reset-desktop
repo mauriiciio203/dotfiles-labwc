@@ -1,0 +1,18 @@
+#!/bin/sh
+# Restaura el lienzo (home), deshace maximizados/acoplados y acomoda TODAS las
+# ventanas del escritorio actual en tiling dinámico (sin límite de cantidad).
+# Lo hace el demonio para usar su teclado virtual y foreign-toplevel.
+set -u
+bin="$HOME/.local/bin/labwc-infinite"
+if [ -x "$bin" ]; then
+    if "$bin" ctl reset 2>/dev/null; then
+        exit 0
+    fi
+fi
+# Sin demonio no se toca la configuración: un `labwc --reconfigure` puede
+# recolocar ventanas flotantes. Solo se avisa.
+if command -v notify-send >/dev/null 2>&1; then
+    notify-send -a "Poemwc" "Labwc-infinite no está activo" \
+        "Inicia la sesión de nuevo o ejecuta: labwc-infinite daemon" >/dev/null 2>&1 || :
+fi
+exit 1

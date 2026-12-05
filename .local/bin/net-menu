@@ -1,0 +1,193 @@
+#!/bin/sh
+# Poemwc — menú de red multi-distro.
+#
+# - Usa fuzzel (o fzf) para el menú y foot para las tareas interactivas.
+# - Detecta NetworkManager y su servicio sin asumir systemd.
+# - Nunca cambia de gestor de red si ya hay una conexión activa, salvo que
+#   el usuario elija explícitamente la opción de forzar.
+set -u
+
+PATH="${HOME:-/tmp}/.local/bin:${PATH:-/usr/local/bin:/usr/bin:/bin}"
+SERVICE="$HOME/.local/bin/poem-service"
+SELF=$(CDPATH='' cd -- "$(dirname -- "$0")" 2>/dev/null && pwd)/$(basename -- "$0")
+
+notify() {
+    command -v notify-send >/dev/null 2>&1 && notify-send -a "Red" "$@" >/dev/null 2>&1 || :
+}
+
+has() { command -v "$1" >/dev/null 2>&1; }
+
+default_route() {
+    if has ip; then
+        ip route 2>/dev/null | grep -q '^default'
+    elif has netstat; then
+        netstat -rn 2>/dev/null | grep -q '^default'
+    elif has route; then
+        route -n get default >/dev/null 2>&1
+    else
+        return 1
+    fi
+}
+
+nm_status() {
+    if [ -x "$SERVICE" ]; then
+        "$SERVICE" status nm >/dev/null 2>&1
+    elif has nmcli; then
+        nmcli -t general status 2>/dev/null | grep -q 'connected'
+    else
+        return 1
+    fi
+}
+
+nm_ensure() {
+    nm_status && return 0
+    if default_route; then
+        notify "NetworkManager no está activo" "Hay una conexión activa con otro gestor; no se inicia para no cortarla."
+        return 1
+    fi
+    if [ -x "$SERVICE" ]; then
+        "$SERVICE" ensure nm >/dev/null 2>&1 && return 0
+    fi
+    notify "NetworkManager" "No se pudo iniciar el servicio. Revisa el instalador o tu init."
+    return 1
+}
+
+terminal() {
+    # $1: comando shell. Mantiene la ventana abierta para leer el resultado.
+    cmd=$1
+    if has foot; then
+        foot -e sh -c "$cmd; printf '\nPulsa Enter para cerrar...'; read -r _" >/dev/null 2>&1 &
+    elif has xterm; then
+        xterm -e sh -c "$cmd; printf '\nPulsa Enter para cerrar...'; read -r _" >/dev/null 2>&1 &
+    elif has alacritty; then
+        alacritty -e sh -c "$cmd; printf '\nPulsa Enter para cerrar...'; read -r _" >/dev/null 2>&1 &
+    else
+        notify "Red" "No hay terminal gráfica (foot/xterm) para mostrar el resultado."
+    fi
+}
+
+status_text() {
+    if nm_status && has nmcli; then
+        nmcli -t -f GENERAL.STATE,GENERAL.CONNECTIVITY,DEVICE general status 2>/dev/null
+        printf '\n'
+        nmcli device status 2>/dev/null
+    elif has nmcli; then
+        printf 'NetworkManager: inactivo\n\n'
+        nmcli device status 2>/dev/null || :
+    fi
+    printf '\nInterfaces:\n'
+    if has ip; then ip -br addr 2>/dev/null; ip route 2>/dev/null; else ifconfig -a 2>/dev/null; netstat -rn 2>/dev/null; fi
+}
+
+wifi_connect() {
+    nm_ensure || return 1
+    has nmcli || { notify "Red" "nmcli no está instalado."; return 1; }
+    list=$(nmcli -t -f SSID device wifi list 2>/dev/null | sed '/^$/d;/^--$/d' | awk '!seen[$0]++' | sort)
+    [ -n "$list" ] || { notify "Wi-Fi" "No se detectaron redes. Activa el Wi-Fi o acerca el equipo al router."; return 1; }
+    if has fuzzel; then
+        ssid=$(printf '%s\n' "$list" | fuzzel --dmenu --prompt "Wi-Fi > " --lines 12)
+    elif has fzf; then
+        ssid=$(printf '%s\n' "$list" | fzf --prompt "Wi-Fi > ")
+    else
+        notify "Wi-Fi" "Instala fuzzel o fzf para elegir la red."
+        return 1
+    fi
+    [ -n "${ssid:-}" ] || return 0
+    # --ask pide la contraseña en la terminal y no la guarda en el historial.
+    SSID="$ssid"
+    export SSID
+    terminal 'nmcli --ask device wifi connect "$SSID"'
+}
+
+menu() {
+    if has fuzzel; then
+        printf '%s\n' "$1" | fuzzel --dmenu --prompt "Red > " --lines 12
+    elif has fzf; then
+        printf '%s\n' "$1" | fzf --prompt "Red > "
+    else
+        printf '%s\n' "$1" >&2
+        printf 'Selecciona una opción: ' >&2
+        read -r n
+        printf '%s\n' "$1" | sed -n "${n}p"
+    fi
+}
+
+case "${1:-}" in
+    --status)
+        status_text
+        exit 0 ;;
+    --diag)
+        printf '== nmcli ==\n'
+        if has nmcli; then nmcli general status 2>/dev/null; nmcli device status 2>/dev/null; else printf 'nmcli no instalado\n'; fi
+        printf '\n== servicio ==\n'
+        "$SERVICE" status nm 2>/dev/null || :
+        printf '\n== estado ==\n'
+        status_text
+        exit 0 ;;
+esac
+
+state=off
+nm_status && state=on
+if has nmcli; then
+    ssid=$(nmcli -t -f ACTIVE,SSID device wifi 2>/dev/null | awk -F: '$1=="yes"{print $2; exit}')
+    [ -n "${ssid:-}" ] || ssid=$(nmcli -t -f NAME,TYPE connection show --active 2>/dev/null | awk -F: '$2=="802-11-wireless"{print $1; exit}')
+else
+    ssid=
+fi
+head="NetworkManager: $state"
+[ -n "${ssid:-}" ] || ssid="sin Wi-Fi activo"
+head="$head | $ssid"
+
+options="Estado de la red
+Wi-Fi: escanear y conectar
+Abrir nmtui (recomendado)
+Activar/desactivar Wi-Fi
+Editor de conexiones
+Diagnóstico
+Reiniciar NetworkManager (puede cortar la conexión)"
+
+if ! has nmcli; then
+    options="Estado de la red
+Diagnóstico
+Abrir gestor de red del sistema"
+fi
+
+choice=$(menu "$options")
+[ -n "${choice:-}" ] || exit 0
+
+case "$choice" in
+    "Estado de la red")
+        terminal "$SELF --status" ;;
+    "Wi-Fi: escanear y conectar")
+        wifi_connect ;;
+    "Abrir nmtui (recomendado)")
+        if nm_ensure && has nmtui; then
+            terminal "nmtui"
+        else
+            notify "Red" "nmtui no está disponible o NetworkManager no se pudo iniciar."
+        fi ;;
+    "Activar/desactivar Wi-Fi")
+        if ! nm_ensure || ! has nmcli; then
+            notify "Wi-Fi" "NetworkManager no está activo."
+        else
+            radio=$(nmcli radio wifi 2>/dev/null || echo disabled)
+            if [ "$radio" = enabled ]; then
+                nmcli radio wifi off && notify "Wi-Fi" "Wi-Fi desactivado."
+            else
+                nmcli radio wifi on && notify "Wi-Fi" "Wi-Fi activado."
+            fi
+        fi ;;
+    "Editor de conexiones")
+        if nm_ensure && has nmtui; then terminal "nmtui-edit"; else notify "Red" "nmtui no está disponible."; fi ;;
+    "Diagnóstico")
+        terminal "$SELF --diag" ;;
+    "Reiniciar NetworkManager (puede cortar la conexión)")
+        if has nmcli; then
+            "$SERVICE" restart nm >/dev/null 2>&1 && notify "Red" "NetworkManager reiniciado." || notify "Red" "No se pudo reiniciar NetworkManager."
+        fi ;;
+    "Abrir gestor de red del sistema")
+        if has bsdconfig; then terminal "bsdconfig networking"
+        elif has netctl; then terminal "netctl"
+        elif has ifconfig; then terminal "ifconfig -a; netstat -rn"
+        else terminal "$SELF --status"; fi ;;
+esac

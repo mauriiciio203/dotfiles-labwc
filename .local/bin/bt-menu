@@ -1,0 +1,153 @@
+#!/bin/sh
+# Poemwc — menú interactivo de Bluetooth (terminal + fzf).
+#
+# Arriba aparecen los dispositivos conectados y debajo los detectados.
+# Teclas: Enter conectar/desconectar · Ctrl-S escanear · Ctrl-R refrescar
+#         Ctrl-P emparejar · Ctrl-D desconectar · Ctrl-X salir
+set -u
+
+PATH="${HOME:-/tmp}/.local/bin:${PATH:-/usr/local/bin:/usr/bin:/bin}"
+SERVICE="$HOME/.local/bin/poem-service"
+
+has() { command -v "$1" >/dev/null 2>&1; }
+notify() { has notify-send && notify-send -a "Bluetooth" "$@" >/dev/null 2>&1 || :; }
+
+need_tools() {
+    if ! has bluetoothctl; then
+        printf 'Falta bluetoothctl (BlueZ). Instala bluez/bluez-utils.\n'
+        return 1
+    fi
+    return 0
+}
+
+start_service() {
+    if [ -x "$SERVICE" ] && ! "$SERVICE" status bt >/dev/null 2>&1; then
+        printf 'Iniciando servicio Bluetooth...\n'
+        "$SERVICE" ensure bt >/dev/null 2>&1 || :
+    fi
+    # Desbloquear rfkill sin pedir contraseña si ya hay permisos.
+    if has rfkill; then
+        if [ "$(id -u)" -eq 0 ]; then rfkill unblock bluetooth 2>/dev/null || :
+        elif has sudo && sudo -n rfkill unblock bluetooth 2>/dev/null; then :
+        elif has doas && doas -n rfkill unblock bluetooth 2>/dev/null; then :
+        fi
+    fi
+    bluetoothctl power on >/dev/null 2>&1 || :
+    bluetoothctl agent on >/dev/null 2>&1 || :
+    bluetoothctl default-agent >/dev/null 2>&1 || :
+}
+
+controller_ok() {
+    bluetoothctl show 2>/dev/null | grep -q 'Controller'
+}
+
+list_devices() {
+    connected=$(bluetoothctl devices Connected 2>/dev/null | awk '/^Device /{print $2}')
+    all=$(bluetoothctl devices 2>/dev/null |
+        awk '/^Device /{mac=$2; $1=""; $2=""; sub(/^  */,""); print mac "\t" $0}')
+    # Conectados primero y el resto después, en una sola pasada.
+    printf '%s\n' "$all" | awk -F '\t' -v conn="$connected" '
+        BEGIN {
+            n = split(conn, arr, "\n");
+            for (i = 1; i <= n; i++) if (arr[i] != "") c[arr[i]] = 1;
+        }
+        $1 == "" { next }
+        c[$1] { print "* " $2 " [" $1 "]"; seen[$1] = 1; next }
+        { rest[++r] = $1 "\t" $2 }
+        END {
+            for (i = 1; i <= r; i++) {
+                split(rest[i], a, "\t");
+                if (a[1] in seen) continue;
+                print "  " a[2] " [" a[1] "]";
+            }
+        }'
+}
+
+device_state() {
+    # $1 MAC -> "connected", "paired" o "new"
+    info=$(bluetoothctl info "$1" 2>/dev/null)
+    if printf '%s\n' "$info" | grep -q 'Connected: yes'; then
+        echo connected
+    elif printf '%s\n' "$info" | grep -q 'Paired: yes'; then
+        echo paired
+    else
+        echo new
+    fi
+}
+
+toggle_device() {
+    mac=$1
+    [ -n "$mac" ] || return 0
+    state=$(device_state "$mac")
+    case "$state" in
+        connected)
+            printf 'Desconectando %s...\n' "$mac"
+            bluetoothctl disconnect "$mac" >/dev/null 2>&1 || :
+            notify "Bluetooth" "Desconectado $mac" ;;
+        paired)
+            printf 'Conectando %s...\n' "$mac"
+            bluetoothctl connect "$mac" >/dev/null 2>&1 || notify "Bluetooth" "No se pudo conectar $mac" ;;
+        *)
+            printf 'Emparejando y conectando %s...\n' "$mac"
+            bluetoothctl pair "$mac" >/dev/null 2>&1 || :
+            bluetoothctl trust "$mac" >/dev/null 2>&1 || :
+            bluetoothctl connect "$mac" >/dev/null 2>&1 || notify "Bluetooth" "No se pudo conectar $mac" ;;
+    esac
+}
+
+pair_device() {
+    mac=$1
+    [ -n "$mac" ] || return 0
+    printf 'Emparejando %s...\n' "$mac"
+    bluetoothctl pair "$mac" >/dev/null 2>&1 || :
+    bluetoothctl trust "$mac" >/dev/null 2>&1 || :
+}
+
+scan_devices() {
+    printf 'Escaneando 8 segundos...\n'
+    bluetoothctl --timeout 8 scan on >/dev/null 2>&1 || :
+    bluetoothctl scan off >/dev/null 2>&1 || :
+}
+
+# Modo fuzzel opcional (para menús rápidos sin terminal).
+if [ "${1:-}" = --fuzzel ]; then
+    has fuzzel || exit 1
+    start_service
+    lines=$(list_devices)
+    [ -n "$lines" ] || { notify "Bluetooth" "No hay dispositivos detectados."; exit 0; }
+    sel=$(printf '%s\n' "$lines" | fuzzel --dmenu --prompt "Bluetooth > " --lines 12)
+    mac=$(printf '%s\n' "$sel" | sed -n 's/.*\[\([0-9A-Fa-f:]*\)\].*/\1/p')
+    [ -n "$mac" ] || exit 0
+    toggle_device "$mac"
+    exit 0
+fi
+
+need_tools || { printf '\nPulsa Enter para cerrar...'; read -r _; exit 1; }
+start_service
+if ! controller_ok; then
+    printf 'No se detectó controlador Bluetooth.\n'
+    printf 'Comprueba: rfkill list; bluetoothctl list\n'
+    printf 'Pulsa Enter para cerrar...'; read -r _; exit 1
+fi
+
+while :; do
+    lines=$(list_devices)
+    [ -n "$lines" ] || lines="  (sin dispositivos; pulsa Ctrl-S para escanear)"
+    header="Enter conectar/desconectar | Ctrl-S escanear | Ctrl-R refrescar | Ctrl-P emparejar | Ctrl-D desconectar | Ctrl-X salir"
+    out=$(printf '%s\n' "$lines" | fzf --ansi --prompt "Bluetooth > " --header "$header" \
+        --height=100% --reverse --expect=ctrl-s,ctrl-r,ctrl-p,ctrl-d,ctrl-x 2>/dev/null) || exit 0
+    key=$(printf '%s\n' "$out" | sed -n '1p')
+    sel=$(printf '%s\n' "$out" | sed -n '2p')
+    case "$key" in
+        ctrl-x) exit 0 ;;
+        ctrl-s) scan_devices; continue ;;
+        ctrl-r) continue ;;
+    esac
+    mac=$(printf '%s\n' "$sel" | sed -n 's/.*\[\([0-9A-Fa-f:]*\)\].*/\1/p')
+    [ -n "$mac" ] || { [ "$key" = ctrl-p ] && continue; continue; }
+    case "$key" in
+        ctrl-p) pair_device "$mac" ;;
+        ctrl-d) bluetoothctl disconnect "$mac" >/dev/null 2>&1 || : ;;
+        *) toggle_device "$mac" ;;
+    esac
+done

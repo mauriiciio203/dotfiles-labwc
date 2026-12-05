@@ -88,9 +88,19 @@
     <keybind key="W-C-Right">
       <action name="GoToDesktop" to="right" wrap="yes" />
     </keybind>
-      <!-- Abrir gestor de Wi-Fi nmtui con Super + N -->
+    <!-- Menú de red (fuzzel): estado, Wi-Fi, nmtui y diagnóstico -->
     <keybind key="W-n">
-      <action name="Execute" command="foot -e nmtui" />
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/net-menu"'</command></action>
+    </keybind>
+
+    <!-- Menú Bluetooth (terminal): conectados arriba, disponibles debajo -->
+    <keybind key="W-S-n">
+      <action name="Execute"><command>sh -c 'exec foot -e "$HOME/.local/bin/bt-menu"'</command></action>
+    </keybind>
+
+    <!-- Restaurar lienzo + posiciones originales y acomodar en tiling -->
+    <keybind key="W-S-v">
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/reset-desktop"'</command></action>
     </keybind>
 <keybind key="W-m">
   <action name="Execute"><command>sh -c 'exec "$HOME/.config/labwc/power-menu.sh"'</command></action>
@@ -103,6 +113,12 @@
 </keybind>
 <keybind key="XF86AudioMute">
   <action name="Execute" command="wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle" />
+</keybind>
+<keybind key="XF86MonBrightnessUp">
+  <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/brillo" up 5'</command></action>
+</keybind>
+<keybind key="XF86MonBrightnessDown">
+  <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/brillo" down 5'</command></action>
 </keybind>
     <keybind key="W-b">
   <action name="Execute">

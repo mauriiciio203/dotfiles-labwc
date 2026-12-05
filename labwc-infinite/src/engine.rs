@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use crate::config::Config;
 use crate::evdev::{self, Ev, Kind};
 use crate::keys;
-use crate::wl::VirtualKeyboard;
+use crate::wl::{ForeignToplevels, VirtualKeyboard, get_output_geometry};
 
 const MAX_SLOTS: usize = 16;
 static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -85,6 +85,7 @@ struct Shared {
     vk_retry: Instant,
     last_tick: Instant,
     state_file: PathBuf,
+    layout_tiled: bool,
     quit: bool,
 }
 
@@ -107,6 +108,7 @@ impl Shared {
             vk_retry: now,
             last_tick: now,
             state_file,
+            layout_tiled: false,
             quit: false,
         }
     }
@@ -428,6 +430,376 @@ pub fn socket_path() -> PathBuf {
     rt.join("labwc-infinite.sock")
 }
 
+fn notify(cfg: &Config, msg: &str) {
+    if !cfg.notify {
+        return;
+    }
+    let _ = std::process::Command::new("notify-send")
+        .args(["-a", "labwc-infinite", "-u", "low", "-t", "2000", msg])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+}
+
+/// Restaura el lienzo y acomoda las ventanas del escritorio actual en tiling.
+/// Se ejecuta en un hilo aparte para no bloquear los gestos del demonio.
+fn config_home() -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| {
+            let home = std::env::var_os("HOME").unwrap_or_default();
+            PathBuf::from(home).join(".config")
+        })
+}
+
+/// Último `<gap>` de un fragmento XML (labwc permite repetirlo).
+fn xml_gap(text: &str) -> Option<i32> {
+    let mut rest = text;
+    let mut last = None;
+    while let Some(i) = rest.find("<gap>") {
+        let after = &rest[i + 5..];
+        let Some(end) = after.find('<') else { break };
+        if let Ok(v) = after[..end].trim().parse::<i32>() {
+            last = Some(v);
+        }
+        rest = after;
+    }
+    last
+}
+
+/// rc.gap real: rc.xml y después conf.d/*.xml en orden alfabético (el último
+/// valor es el que labwc aplica). Nunca se asume un valor fijo.
+fn detect_gap() -> i32 {
+    let dir = config_home().join("labwc");
+    let mut gap = 4;
+    if let Ok(text) = std::fs::read_to_string(dir.join("rc.xml")) {
+        if let Some(v) = xml_gap(&text) {
+            gap = v;
+        }
+    }
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir.join("conf.d"))
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|x| x == "xml"))
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort();
+    for f in files {
+        if let Ok(text) = std::fs::read_to_string(f) {
+            if let Some(v) = xml_gap(&text) {
+                gap = v;
+            }
+        }
+    }
+    gap.clamp(0, 64)
+}
+
+fn json_number(text: &str, key: &str) -> Option<i32> {
+    let pat = format!("\"{key}\"");
+    let mut rest = text;
+    while let Some(i) = rest.find(&pat) {
+        let after = &rest[i + pat.len()..];
+        if let Some(colon) = after.find(':') {
+            let value = &after[colon + 1..];
+            let start = value
+                .find(|c: char| c == '-' || c.is_ascii_digit())?;
+            let v = &value[start..];
+            let end = v
+                .find(|c: char| !(c == '-' || c.is_ascii_digit()))
+                .unwrap_or(v.len());
+            if let Ok(n) = v[..end].parse::<i32>() {
+                return Some(n);
+            }
+        }
+        rest = after;
+    }
+    None
+}
+
+fn json_string(text: &str, key: &str) -> Option<String> {
+    let pat = format!("\"{key}\"");
+    let i = text.find(&pat)?;
+    let after = &text[i + pat.len()..];
+    let colon = after.find(':')?;
+    let value = &after[colon + 1..];
+    let q1 = value.find('"')?;
+    let value = &value[q1 + 1..];
+    let q2 = value.find('"')?;
+    Some(value[..q2].to_string())
+}
+
+fn process_running(name: &str) -> bool {
+    let Ok(rd) = std::fs::read_dir("/proc") else {
+        return false;
+    };
+    for entry in rd.flatten() {
+        let pid = entry.file_name();
+        if !pid.to_string_lossy().chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        if std::fs::read_to_string(entry.path().join("comm"))
+            .map(|s| s.trim() == name)
+            .unwrap_or(false)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Espacio que Waybar reserva (altura + margen). Solo se descuenta si Waybar
+/// está ejecutándose; si está oculta, el área usable es toda la salida.
+fn waybar_inset(output_height: i32) -> (i32, bool) {
+    if !process_running("waybar") {
+        return (0, false);
+    }
+    let dir = config_home().join("waybar");
+    let mode = std::fs::read_to_string(dir.join("estado"))
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    let mut cfg = match mode.as_str() {
+        "pequena" | "pequeña" | "small" => dir.join("pequena/config.jsonc"),
+        _ => dir.join("larga/config.jsonc"),
+    };
+    if !cfg.is_file() {
+        cfg = dir.join("config.jsonc");
+    }
+    let Ok(text) = std::fs::read_to_string(cfg) else {
+        return (32, false);
+    };
+    let height = json_number(&text, "height")
+        .unwrap_or(26)
+        .clamp(0, output_height / 2);
+    let top = json_string(&text, "position").as_deref() == Some("top");
+    let margin = json_number(
+        &text,
+        if top { "margin-top" } else { "margin-bottom" },
+    )
+    .unwrap_or(0)
+    .max(0);
+    ((height + margin).clamp(0, output_height / 2), top)
+}
+
+fn tap_sync(vk: &mut VirtualKeyboard, taps: &[usize]) -> Result<(), String> {
+    vk.tap(taps)?;
+    vk.sync()
+}
+
+fn tap_shift_sync(vk: &mut VirtualKeyboard, taps: &[usize]) -> Result<(), String> {
+    vk.tap_shift(taps)?;
+    vk.sync()
+}
+
+fn tap_ctrl_sync(vk: &mut VirtualKeyboard, taps: &[usize]) -> Result<(), String> {
+    vk.tap_ctrl(taps)?;
+    vk.sync()
+}
+
+fn reset_desktop(cfg: Config, offset: (i64, i64)) {
+    let mut vk = match VirtualKeyboard::connect() {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("labwc-infinite: reset sin teclado virtual: {e}");
+            notify(&cfg, &format!("No se pudo preparar el reset: {e}"));
+            return;
+        }
+    };
+
+    // 1. Deshace maximizados, mosaicos y devuelve cada ventana a su
+    //    geometría flotante original (sin perderla: SnapToEdge center la
+    //    guarda como natural_geometry antes de acomodar).
+    if let Err(e) = tap_sync(&mut vk, &[keys::RESET_ALL]) {
+        eprintln!("labwc-infinite: reset al restaurar: {e}");
+        notify(&cfg, "No se pudieron restaurar las ventanas");
+        return;
+    }
+
+    // 2. Vuelve al origen del lienzo. El desplazamiento total se aplica en
+    //    trozos de 1023 px para no desbordar la codificación de teclas.
+    let (mut dx, mut dy) = offset;
+    while dx != 0 || dy != 0 {
+        let sx = (-dx).clamp(-1023, 1023) as i32;
+        let sy = (-dy).clamp(-1023, 1023) as i32;
+        let taps = keys::decompose(sx, sy);
+        if !taps.is_empty() {
+            if let Err(e) = tap_sync(&mut vk, &taps) {
+                eprintln!("labwc-infinite: reset al volver al origen: {e}");
+                break;
+            }
+        }
+        dx += sx as i64;
+        dy += sy as i64;
+    }
+
+    let mut ft = match ForeignToplevels::connect() {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("labwc-infinite: reset sin foreign-toplevel: {e}");
+            notify(&cfg, "Escritorio restaurado; no se pudo acomodar");
+            return;
+        }
+    };
+    if let Err(e) = ft.refresh() {
+        eprintln!("labwc-infinite: reset al refrescar: {e}");
+        notify(&cfg, "No se pudo leer el estado de las ventanas");
+        return;
+    }
+
+    // 3. Enumera TODAS las ventanas del escritorio actual (sin tope fijo).
+    //    NextWindowImmediate con workspace=current solo recorre este
+    //    escritorio, así que el ciclo termina al volver a la primera.
+    let mut start = ft.active();
+    if start.is_none() && tap_sync(&mut vk, &[keys::NEXT_WINDOW]).is_ok() {
+        let _ = ft.refresh();
+        start = ft.active();
+    }
+    let Some(start) = start else {
+        notify(&cfg, "No hay ventanas que acomodar");
+        return;
+    };
+    let mut order = vec![start];
+    let mut guard = 0usize;
+    loop {
+        guard += 1;
+        if guard > 4096 {
+            break;
+        }
+        if tap_sync(&mut vk, &[keys::NEXT_WINDOW]).is_err() || ft.refresh().is_err() {
+            break;
+        }
+        match ft.active() {
+            Some(next) if next != start && !order.contains(&next) => order.push(next),
+            _ => break,
+        }
+    }
+
+    let n = order.len();
+    if n == 0 {
+        notify(&cfg, "No hay ventanas que acomodar");
+        return;
+    }
+    eprintln!("labwc-infinite: reset: {n} ventana(s) en el escritorio actual");
+
+    // 4. Geometría real de la salida (lógica, escalado incluido). Nada de
+    //    1366x768 fijo: si no se puede leer, se avisa y no se toca nada más.
+    let output = match get_output_geometry() {
+        Ok(g) => g,
+        Err(e) => {
+            eprintln!("labwc-infinite: reset sin geometría de salida: {e}");
+            notify(&cfg, "Escritorio restaurado; no se pudo detectar la pantalla");
+            return;
+        }
+    };
+    let gap = detect_gap();
+    let (inset, top) = waybar_inset(output.height);
+    let ux = output.x;
+    let mut uy = output.y;
+    let uw = output.width;
+    let mut uh = output.height;
+    if top {
+        uy += inset;
+        uh -= inset;
+    } else {
+        uh -= inset;
+    }
+    let outer_w = uw - 2 * gap;
+    let outer_h = uh - 2 * gap;
+    if outer_w <= 0 || outer_h <= 0 {
+        notify(&cfg, "Área usable demasiado pequeña");
+        return;
+    }
+
+    let (cols, rows) = calculate_grid(n, outer_w, outer_h, gap);
+    let tile_w = (outer_w - (cols - 1) * gap) / cols;
+    let tile_h = (outer_h - (rows - 1) * gap) / rows;
+    if tile_w <= 0 || tile_h <= 0 {
+        notify(&cfg, "Área usable demasiado pequeña");
+        return;
+    }
+    eprintln!(
+        "labwc-infinite: salida {} {}x{} en ({},{}), grid {}x{}, tile {}x{}, usable {}x{} en ({},{}), gap {}",
+        output.name, output.width, output.height, output.x, output.y,
+        cols, rows, tile_w, tile_h, uw, uh, ux, uy, gap
+    );
+
+    for (idx, id) in order.iter().enumerate() {
+        if let Err(e) = ft.activate(*id) {
+            eprintln!("labwc-infinite: reset: no se pudo activar {id}: {e}");
+            continue;
+        }
+        // SnapToEdge center llena el área usable y guarda la posición
+        // flotante actual como geometría natural.
+        if let Err(e) = tap_sync(&mut vk, &[keys::SNAP_CENTER]) {
+            eprintln!("labwc-infinite: reset: SnapToEdge falló: {e}");
+            break;
+        }
+        let col = idx as i32 % cols;
+        let row = idx as i32 / cols;
+
+        // Achica desde el área completa al tamaño de baldosa. Ambos ejes se
+        // ajustan desde la esquina superior izquierda con ResizeRelative.
+        let shrink_r = outer_w - tile_w;
+        let shrink_b = outer_h - tile_h;
+        if shrink_r > 0 || shrink_b > 0 {
+            let taps = keys::decompose_resize(0, shrink_r, 0, shrink_b);
+            if let Err(e) = tap_ctrl_sync(&mut vk, &taps) {
+                eprintln!("labwc-infinite: reset: ResizeRelative falló: {e}");
+                break;
+            }
+        }
+
+        // Mueve solo la ventana activa (S-F13..S-F32) a su celda, respetando
+        // el hueco actual entre baldosas.
+        let mx = col * (tile_w + gap);
+        let my = row * (tile_h + gap);
+        if mx > 0 || my > 0 {
+            let taps = keys::decompose(mx, my);
+            if let Err(e) = tap_shift_sync(&mut vk, &taps) {
+                eprintln!("labwc-infinite: reset: MoveRelative falló: {e}");
+                break;
+            }
+        }
+    }
+
+    let _ = ft.activate(start);
+    notify(
+        &cfg,
+        &format!("{n} ventana(s) acomodada(s) en grid {}x{}", cols, rows),
+    );
+}
+
+/// Calcula el grid óptimo (cols, rows) para n ventanas en un área exterior
+/// `outer_w x outer_h`, descontando `gap` entre baldosas. Sin límite de n.
+fn calculate_grid(n: usize, outer_w: i32, outer_h: i32, gap: i32) -> (i32, i32) {
+    if n == 0 {
+        return (1, 1);
+    }
+    let mut best = (1, n as i32);
+    let mut best_score = f64::MAX;
+    for cols in 1..=n {
+        let cols_i = cols as i32;
+        let rows_i = ((n + cols - 1) / cols) as i32;
+        let tw = (outer_w - (cols_i - 1) * gap) / cols_i;
+        let th = (outer_h - (rows_i - 1) * gap) / rows_i;
+        if tw <= 0 || th <= 0 {
+            continue;
+        }
+        let ar = tw as f64 / th as f64;
+        let aspect = (ar - 16.0 / 9.0).abs();
+        let empty = (cols_i * rows_i - n as i32) as f64;
+        let score = aspect * 1000.0 + empty * 50.0;
+        if score < best_score {
+            best_score = score;
+            best = (cols_i, rows_i);
+        }
+    }
+    best
+}
+
 fn handle_ctl(line: &str, devs: &[Dev], sh: &mut Shared) -> String {
     let mut it = line.split_whitespace();
     match it.next() {
@@ -448,6 +820,23 @@ fn handle_ctl(line: &str, devs: &[Dev], sh: &mut Shared) -> String {
             sh.home();
             "ok".into()
         }
+        Some("reset") => {
+            // Siempre restaura y acomoda en tiling (una sola pulsación).
+            // El desplazamiento del lienzo se aplica dentro del hilo con las
+            // teclas reales, no animado: así el mosaico parte de posiciones
+            // estables y no se mezcla con la animación.
+            sh.layout_tiled = true;
+            let offset = (sh.offset.0, sh.offset.1);
+            sh.offset = (0, 0);
+            sh.pending = (0.0, 0.0);
+            sh.inertia = None;
+            sh.anim = None;
+            sh.touch_active = false;
+            sh.vel = (0.0, 0.0);
+            let cfg = sh.cfg.clone();
+            std::thread::spawn(move || reset_desktop(cfg, offset));
+            "reset=tiling".into()
+        }
         Some("pan") => {
             let dx = it.next().and_then(|s| s.parse::<f64>().ok());
             let dy = it.next().and_then(|s| s.parse::<f64>().ok());
@@ -467,9 +856,24 @@ fn handle_ctl(line: &str, devs: &[Dev], sh: &mut Shared) -> String {
             }
             "ok".into()
         }
+        Some("windows") => match ForeignToplevels::connect() {
+            Ok(mut ft) => match ft.refresh() {
+                Ok(()) => {
+                    let dump = ft.dump();
+                    if dump.is_empty() {
+                        "sin ventanas".into()
+                    } else {
+                        dump
+                    }
+                }
+                Err(e) => format!("error: {e}"),
+            },
+            Err(e) => format!("error: {e}"),
+        },
         Some("status") => format!(
-            "infinite={} super={} offset={},{} devices={}",
+            "infinite={} layout={} super={} offset={},{} devices={}",
             if sh.infinite { "on" } else { "off" },
+            if sh.layout_tiled { "tiling" } else { "floating" },
             sh.super_down,
             sh.offset.0,
             sh.offset.1,
@@ -482,7 +886,7 @@ fn handle_ctl(line: &str, devs: &[Dev], sh: &mut Shared) -> String {
             sh.quit = true;
             "bye".into()
         }
-        _ => "error: comando desconocido (toggle|on|off|home|pan DX DY|status|quit)".into(),
+        _ => "error: comando desconocido (toggle|on|off|home|reset|pan DX DY|status|quit)".into(),
     }
 }
 
@@ -883,5 +1287,34 @@ mod tests {
         s.home();
         let a = s.anim.unwrap();
         assert_eq!(a.target, (-300.0, 120.0));
+    }
+
+    #[test]
+    fn gap_uses_last_override() {
+        assert_eq!(
+            xml_gap("<core><gap>24</gap></core><core><gap>4</gap></core>"),
+            Some(4)
+        );
+        assert_eq!(xml_gap("<core></core>"), None);
+    }
+
+    #[test]
+    fn json_values_are_read() {
+        let text = r#"{"position": "bottom", "height": 26, "margin-bottom": 6}"#;
+        assert_eq!(json_number(text, "height"), Some(26));
+        assert_eq!(json_number(text, "margin-bottom"), Some(6));
+        assert_eq!(json_string(text, "position").as_deref(), Some("bottom"));
+    }
+
+    #[test]
+    fn grid_fits_every_window_without_cap() {
+        for n in [1usize, 2, 3, 4, 5, 9, 16, 31, 100] {
+            let (cols, rows) = calculate_grid(n, 1358, 728, 4);
+            assert!(cols >= 1 && rows >= 1);
+            assert!(cols as usize * rows as usize >= n, "n={n}");
+            let tw = (1358 - (cols - 1) * 4) / cols;
+            let th = (728 - (rows - 1) * 4) / rows;
+            assert!(tw > 0 && th > 0, "n={n} grid={cols}x{rows}");
+        }
     }
 }

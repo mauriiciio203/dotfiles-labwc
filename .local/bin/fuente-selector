@@ -1,27 +1,29 @@
 #!/bin/sh
-OPCIONES="Original (JetBrains Mono)"
-
-if fc-list : family 2>/dev/null | grep -iq "Xanh Mono"; then
-    OPCIONES="$OPCIONES\nXanh Mono Italic"
+# Selector de tipografía Poemwc: solo Xanh Mono Italic y EB Garamond.
+set -u
+opciones=
+if fc-list : family 2>/dev/null | grep -iq 'Xanh Mono'; then
+    opciones="Xanh Mono Italic"
+fi
+if fc-list : family 2>/dev/null | grep -iq 'EB Garamond'; then
+    opciones="${opciones:+$opciones
+}EB Garamond"
+fi
+if [ -z "$opciones" ]; then
+    command -v notify-send >/dev/null 2>&1 &&
+        notify-send -a 'Fuentes' 'No hay fuentes Poemwc instaladas' 'Ejecuta install.sh o instala Xanh Mono Italic y EB Garamond.' >/dev/null 2>&1 || :
+    exit 1
 fi
 
-if fc-list : family 2>/dev/null | grep -iq "EB Garamond"; then
-    OPCIONES="$OPCIONES\nEB Garamond"
-fi
-
-eleccion=$(printf "%b\n" "$OPCIONES" | fuzzel --dmenu --prompt "Fuente > ")
+eleccion=$(printf '%s\n' "$opciones" | fuzzel --dmenu --prompt 'Fuente > ')
 
 case "$eleccion" in
-    "Xanh Mono Italic")
-        echo "xanh" > "$HOME/.config/waybar/fuente-estado"
-        "$HOME/.local/bin/fuente-aplicar"
+    'Xanh Mono Italic')
+        echo xanh > "$HOME/.config/waybar/fuente-estado"
+        exec "$HOME/.local/bin/fuente-aplicar"
         ;;
-    "EB Garamond")
-        echo "garamond" > "$HOME/.config/waybar/fuente-estado"
-        "$HOME/.local/bin/fuente-aplicar"
-        ;;
-    "Original (JetBrains Mono)")
-        echo "original" > "$HOME/.config/waybar/fuente-estado"
-        "$HOME/.local/bin/fuente-aplicar"
+    'EB Garamond')
+        echo garamond > "$HOME/.config/waybar/fuente-estado"
+        exec "$HOME/.local/bin/fuente-aplicar"
         ;;
 esac

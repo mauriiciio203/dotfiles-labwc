@@ -1,0 +1,33 @@
+#!/bin/sh
+# Vista previa rápida para el selector de fondos: genera una miniatura una
+# sola vez y la cachea. Evita decodificar imágenes de 5-10 MB en cada tecla.
+set -u
+[ "$#" -ge 1 ] || exit 1
+img=$1
+[ -f "$img" ] || exit 1
+
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/poemwc/preview"
+mkdir -p "$cache" 2>/dev/null || {
+    exec chafa -f sixel -s "${FZF_PREVIEW_COLUMNS:-80}x${FZF_PREVIEW_LINES:-24}" "$img"
+}
+
+key=$(printf '%s' "$img" | cksum 2>/dev/null | awk '{print $1}')
+[ -n "${key:-}" ] || key=wallpaper
+thumb="$cache/$key.png"
+
+if [ ! -s "$thumb" ] || [ "$img" -nt "$thumb" ]; then
+    tmp="$thumb.$$"
+    if command -v magick >/dev/null 2>&1; then
+        magick "$img" -auto-orient -thumbnail '640x640>' -strip "$tmp" 2>/dev/null &&
+            mv -f "$tmp" "$thumb" 2>/dev/null || rm -f "$tmp"
+    elif command -v convert >/dev/null 2>&1; then
+        convert "$img" -auto-orient -thumbnail '640x640>' -strip "$tmp" 2>/dev/null &&
+            mv -f "$tmp" "$thumb" 2>/dev/null || rm -f "$tmp"
+    elif command -v vips >/dev/null 2>&1; then
+        vips thumbnail "$img" "$tmp" 640 2>/dev/null &&
+            mv -f "$tmp" "$thumb" 2>/dev/null || rm -f "$tmp"
+    fi
+fi
+
+[ -s "$thumb" ] || thumb=$img
+exec chafa -f sixel -s "${FZF_PREVIEW_COLUMNS:-80}x${FZF_PREVIEW_LINES:-24}" "$thumb"

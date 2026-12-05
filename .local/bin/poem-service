@@ -1,0 +1,165 @@
+#!/bin/sh
+# Poemwc — pequeño ayudante multi-distro para servicios del sistema.
+#
+# Uso:
+#   poem-service status  nm|bluetooth
+#   poem-service start   nm|bluetooth
+#   poem-service enable  nm|bluetooth
+#   poem-service ensure  nm|bluetooth
+#   poem-service restart nm|bluetooth
+#
+# No usa set -e: devuelve un código distinto de cero para que los menús
+# puedan explicar el problema sin cerrarse de golpe.
+set -u
+
+PATH="${HOME:-/tmp}/.local/bin:${PATH:-/usr/local/bin:/usr/bin:/bin}"
+
+action=${1:-status}
+case "${2:-}" in
+    nm|network|NetworkManager) svc=nm ;;
+    bt|bluetooth|bluez) svc=bt ;;
+    *) echo "uso: ${0##*/} {status|start|enable|ensure|restart} {nm|bluetooth}" >&2; exit 2 ;;
+esac
+
+init=unknown
+if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+    init=systemd
+elif [ -d /run/openrc ] || command -v rc-service >/dev/null 2>&1; then
+    init=openrc
+elif [ -d /etc/sv ] || [ -d /run/runit ]; then
+    init=runit
+elif command -v s6-rc >/dev/null 2>&1; then
+    init=s6
+elif command -v dinitctl >/dev/null 2>&1; then
+    init=dinit
+elif command -v service >/dev/null 2>&1 && [ "$(uname -s)" != Linux ]; then
+    init=bsd
+fi
+
+# Nombres reales según el sistema de init.
+if [ "$svc" = nm ]; then
+    sysd=NetworkManager
+    openrc=networkmanager
+    runit_names="NetworkManager networkmanager"
+    bsd_names="networkmanager NetworkManager"
+else
+    sysd=bluetooth
+    openrc=bluetooth
+    runit_names="bluetoothd bluetooth"
+    bsd_names="bluetoothd bluetooth"
+fi
+
+priv() {
+    if [ "$(id -u)" -eq 0 ]; then
+        "$@"
+        return $?
+    fi
+    if command -v sudo >/dev/null 2>&1; then
+        sudo "$@"
+        return $?
+    fi
+    if command -v doas >/dev/null 2>&1; then
+        doas "$@"
+        return $?
+    fi
+    if command -v pkexec >/dev/null 2>&1; then
+        pkexec "$@"
+        return $?
+    fi
+    return 127
+}
+
+runit_dir() {
+    for n in $runit_names; do
+        [ -d "/etc/sv/$n" ] && { printf '%s\n' "$n"; return 0; }
+    done
+    return 1
+}
+
+status_quiet() {
+    case "$init" in
+        systemd) systemctl is-active --quiet "$sysd" 2>/dev/null ;;
+        openrc) rc-service "$openrc" status >/dev/null 2>&1 ;;
+        runit) d=$(runit_dir) || return 1; sv status "/etc/sv/$d" >/dev/null 2>&1 ;;
+        s6) s6-rc -a list 2>/dev/null | grep -qx "$sysd" ;;
+        dinit) dinitctl status "$sysd" >/dev/null 2>&1 ;;
+        bsd)
+            for n in $bsd_names; do service "$n" status >/dev/null 2>&1 && return 0; done
+            return 1 ;;
+        *) pgrep -x "$sysd" >/dev/null 2>&1 || pgrep -x "$openrc" >/dev/null 2>&1 ;;
+    esac
+}
+
+do_start() {
+    status_quiet && return 0
+    case "$init" in
+        systemd) priv systemctl start "$sysd" ;;
+        openrc) priv rc-service "$openrc" start ;;
+        runit)
+            d=$(runit_dir) || return 1
+            if [ -e "/var/service/$d" ]; then
+                priv sv start "/etc/sv/$d"
+            else
+                priv ln -sf "/etc/sv/$d" /var/service/ || return 1
+            fi ;;
+        s6) priv s6-rc -u change "$sysd" ;;
+        dinit) priv dinitctl start "$sysd" ;;
+        bsd)
+            for n in $bsd_names; do
+                priv service "$n" start >/dev/null 2>&1 && return 0
+            done
+            return 1 ;;
+        *) return 1 ;;
+    esac
+}
+
+do_enable() {
+    case "$init" in
+        systemd) priv systemctl enable "$sysd" >/dev/null 2>&1 ;;
+        openrc) priv rc-update add "$openrc" default >/dev/null 2>&1 ;;
+        runit)
+            d=$(runit_dir) || return 1
+            [ -e "/var/service/$d" ] || priv ln -sf "/etc/sv/$d" /var/service/ ;;
+        s6) return 0 ;;
+        dinit) priv dinitctl enable "$sysd" >/dev/null 2>&1 ;;
+        bsd)
+            if command -v sysrc >/dev/null 2>&1; then
+                [ "$svc" = nm ] && priv sysrc networkmanager_enable=YES >/dev/null 2>&1
+                [ "$svc" = bt ] && priv sysrc bluetoothd_enable=YES >/dev/null 2>&1
+            fi ;;
+        *) return 0 ;;
+    esac
+}
+
+do_restart() {
+    case "$init" in
+        systemd) priv systemctl restart "$sysd" ;;
+        openrc) priv rc-service "$openrc" restart ;;
+        runit) d=$(runit_dir) || return 1; priv sv restart "/etc/sv/$d" ;;
+        s6) priv s6-rc -d change "$sysd" 2>/dev/null; priv s6-rc -u change "$sysd" ;;
+        dinit) priv dinitctl restart "$sysd" ;;
+        bsd)
+            for n in $bsd_names; do priv service "$n" restart >/dev/null 2>&1 && return 0; done
+            return 1 ;;
+        *) return 1 ;;
+    esac
+}
+
+case "$action" in
+    status)
+        if status_quiet; then echo "active"; exit 0; else echo "inactive"; exit 1; fi ;;
+    start)
+        do_start; rc=$?; [ "$rc" -eq 0 ] && echo "active"; exit "$rc" ;;
+    enable)
+        do_enable; rc=$?; [ "$rc" -eq 0 ] && echo "enabled"; exit "$rc" ;;
+    ensure)
+        do_enable >/dev/null 2>&1 || :
+        do_start; rc=$?
+        [ "$rc" -eq 0 ] && echo "active"
+        exit "$rc" ;;
+    restart)
+        do_restart; rc=$?; [ "$rc" -eq 0 ] && echo "active"; exit "$rc" ;;
+    *)
+        echo "uso: ${0##*/} {status|start|enable|ensure|restart} {nm|bluetooth}" >&2
+        exit 2 ;;
+esac
