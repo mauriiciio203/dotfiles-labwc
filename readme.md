@@ -11,9 +11,7 @@ El diseño, los colores, los bordes, los huecos y la disposición de Waybar se m
 curl -fsSL https://raw.githubusercontent.com/mauriiciio203/dotfiles-labwc/main/bootstrap.sh | sh
 
 ```
-
 También puedes clonar el repositorio:
-
 ```sh
 git clone https://github.com/mauriiciio203/dotfiles-labwc.git
 cd dotfiles-labwc
