@@ -5,8 +5,6 @@ Configuración ligera y minimalista basada en **Labwc** para Wayland. Incluye `w
 El diseño, los colores, los bordes, los huecos y la disposición de Waybar se mantienen intactos. El instalador solo añade lo necesario para que el conjunto funcione en más distribuciones y para que cambiar el fondo no mueva las ventanas flotantes.
 
 ---
-
-
 # Instalación automatica (recomendable)
 curl -fsSL https://raw.githubusercontent.com/mauriiciio203/dotfiles-labwc/main/bootstrap.sh | sh
 
