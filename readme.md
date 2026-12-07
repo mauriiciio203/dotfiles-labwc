@@ -6,13 +6,7 @@ El diseño, los colores, los bordes, los huecos y la disposición de Waybar se m
 
 ---
 
-## ⚡ Instalación rápida
-
-```sh
-# Comprobar sin instalar nada
-curl -fsSL https://raw.githubusercontent.com/mauriiciio203/dotfiles-labwc/main/bootstrap.sh | sh -s -- --check
-
-# Instalación completa
+# Instalación automatica (recomendable)
 curl -fsSL https://raw.githubusercontent.com/mauriiciio203/dotfiles-labwc/main/bootstrap.sh | sh
 ```
 
