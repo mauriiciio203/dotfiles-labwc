@@ -32,9 +32,9 @@ start_service() {
         elif has doas && doas -n rfkill unblock bluetooth 2>/dev/null; then :
         fi
     fi
-    bluetoothctl power on >/dev/null 2>&1 || :
-    bluetoothctl agent on >/dev/null 2>&1 || :
-    bluetoothctl default-agent >/dev/null 2>&1 || :
+    bt_timeout 10 power on >/dev/null 2>&1 || :
+    bt_timeout 10 agent on >/dev/null 2>&1 || :
+    bt_timeout 10 default-agent >/dev/null 2>&1 || :
 }
 
 controller_ok() {
@@ -75,6 +75,36 @@ device_state() {
     fi
 }
 
+bt_timeout() {
+    # Nunca deja el menú esperando indefinidamente a un PIN o passkey.
+    secs=$1; shift
+    if command -v timeout >/dev/null 2>&1; then
+        timeout -k 5 "$secs" bluetoothctl "$@"
+    else
+        bluetoothctl "$@"
+    fi
+}
+
+pair_quick() {
+    mac=$1
+    bt_timeout 25 --agent NoInputNoOutput pair "$mac" >/dev/null 2>&1 || :
+}
+
+pair_device() {
+    mac=$1
+    [ -n "$mac" ] || return 0
+    printf 'Emparejando %s...\n' "$mac"
+    if [ -t 0 ] && [ -t 1 ]; then
+        printf 'Si el dispositivo pide PIN o passkey, escríbelo aquí.\n'
+        # KeyboardDisplay permite introducir el código en esta terminal;
+        # timeout evita que el menú quede bloqueado si no hay respuesta.
+        bt_timeout 60 --agent KeyboardDisplay pair "$mac" || :
+    else
+        pair_quick "$mac"
+    fi
+    bt_timeout 15 trust "$mac" >/dev/null 2>&1 || :
+}
+
 toggle_device() {
     mac=$1
     [ -n "$mac" ] || return 0
@@ -82,25 +112,16 @@ toggle_device() {
     case "$state" in
         connected)
             printf 'Desconectando %s...\n' "$mac"
-            bluetoothctl disconnect "$mac" >/dev/null 2>&1 || :
+            bt_timeout 15 disconnect "$mac" >/dev/null 2>&1 || :
             notify "Bluetooth" "Desconectado $mac" ;;
         paired)
             printf 'Conectando %s...\n' "$mac"
-            bluetoothctl connect "$mac" >/dev/null 2>&1 || notify "Bluetooth" "No se pudo conectar $mac" ;;
+            bt_timeout 20 connect "$mac" >/dev/null 2>&1 || notify "Bluetooth" "No se pudo conectar $mac" ;;
         *)
             printf 'Emparejando y conectando %s...\n' "$mac"
-            bluetoothctl pair "$mac" >/dev/null 2>&1 || :
-            bluetoothctl trust "$mac" >/dev/null 2>&1 || :
-            bluetoothctl connect "$mac" >/dev/null 2>&1 || notify "Bluetooth" "No se pudo conectar $mac" ;;
+            pair_device "$mac"
+            bt_timeout 20 connect "$mac" >/dev/null 2>&1 || notify "Bluetooth" "No se pudo conectar $mac" ;;
     esac
-}
-
-pair_device() {
-    mac=$1
-    [ -n "$mac" ] || return 0
-    printf 'Emparejando %s...\n' "$mac"
-    bluetoothctl pair "$mac" >/dev/null 2>&1 || :
-    bluetoothctl trust "$mac" >/dev/null 2>&1 || :
 }
 
 scan_devices() {
@@ -147,7 +168,7 @@ while :; do
     [ -n "$mac" ] || { [ "$key" = ctrl-p ] && continue; continue; }
     case "$key" in
         ctrl-p) pair_device "$mac" ;;
-        ctrl-d) bluetoothctl disconnect "$mac" >/dev/null 2>&1 || : ;;
+        ctrl-d) bt_timeout 15 disconnect "$mac" >/dev/null 2>&1 || : ;;
         *) toggle_device "$mac" ;;
     esac
 done

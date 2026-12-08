@@ -6,8 +6,9 @@
     "modules-left": [],
     "modules-center": [
         "custom/bat",
-        "clock",
         "custom/user",
+        "custom/coords",
+        "clock",
         "custom/ws"
     ],
     "modules-right": [],

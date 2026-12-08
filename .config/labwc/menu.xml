@@ -2,19 +2,28 @@
 <openbox_menu>
   <menu id="tex-menu" label="tex">
     <item label="top">
-      <action name="Execute" command="foot -e htop" />
+      <action name="Execute" command="sh -c 'exec &quot;$HOME/.local/bin/poem-exec&quot; foot -e htop'" />
     </item>
     <item label="cav">
-      <action name="Execute" command="foot -e cava" />
+      <action name="Execute" command="sh -c 'exec &quot;$HOME/.local/bin/poem-exec&quot; foot -e cava'" />
     </item>
     <item label="fetch">
-      <action name="Execute" command="foot -e sh -c 'pfetch; read -r _'" />
+      <action name="Execute" command="sh -c 'exec &quot;$HOME/.local/bin/poem-exec&quot; foot -e sh -c &quot;pfetch; read -r _&quot;'" />
     </item>
   </menu>
 
   <menu id="root-menu" label="root-menu">
     <item label="Terminal">
-      <action name="Execute" command="foot" />
+      <action name="Execute" command="sh -c 'exec &quot;$HOME/.local/bin/poem-exec&quot; foot'" />
+    </item>
+    <item label="Red">
+      <action name="Execute" command="sh -c 'exec &quot;$HOME/.local/bin/poem-exec&quot; &quot;$HOME/.local/bin/net-menu&quot;'" />
+    </item>
+    <item label="Bluetooth">
+      <action name="Execute" command="sh -c 'exec &quot;$HOME/.local/bin/poem-exec&quot; foot -e &quot;$HOME/.local/bin/bt-menu&quot;'" />
+    </item>
+    <item label="Poema">
+      <action name="Execute" command="sh -c 'exec &quot;$HOME/.local/bin/poem-exec&quot; &quot;$HOME/.local/bin/poem&quot;'" />
     </item>
     <menu id="tex-menu" />
     <item label="Reconfigure">

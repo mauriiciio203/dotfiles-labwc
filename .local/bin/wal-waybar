@@ -8,5 +8,14 @@ if [ -s "$src" ] && ! cmp -s "$src" "$dest"; then
     cat "$src" > "$tmp"
     mv -f "$tmp" "$dest"
 fi
+# El mismo pywal alimenta bordes de labwc y barra; se aplica en vivo sin
+# reconfigurar geometrías (SIGHUP no recoloca ventanas flotantes).
+[ ! -x "$HOME/.local/bin/tema-aplicar" ] || {
+    if [ "${1:-}" = --no-reload ]; then
+        "$HOME/.local/bin/tema-aplicar" --no-reload || :
+    else
+        "$HOME/.local/bin/tema-aplicar" || :
+    fi
+}
 [ "${1:-}" != --no-reload ] || exit 0
 exec "$HOME/.local/bin/bar-reload"

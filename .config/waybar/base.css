@@ -1,13 +1,21 @@
 @import "colors.css";
 @import "font.css";
 
-* { min-height: 0; margin: 0; padding: 0; border-radius: 0; box-shadow: none; }
-window#waybar { background-color: transparent; }
-.modules-center label { color: @wal_fg; }
-.modules-center > widget + widget > label { border-left: 2px solid @wal_border; }
-.modules-center > widget:nth-child(3) > label { border-left: none; }
-.modules-center > widget:nth-child(4) > label { border-left: 2px solid @wal_border; }
-
-#custom-ws {
-  border-left: 2px solid @wal_border;
+* {
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border-radius: 0;
+    box-shadow: none;
+}
+window#waybar {
+    background-color: transparent;
+}
+.modules-center label {
+    color: @wal_fg;
+}
+/* Exactamente dos divisorias: batería | usuario+coords | hora */
+#custom-user,
+#clock {
+    border-left: 2px solid @wal_border;
 }

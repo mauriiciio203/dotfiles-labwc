@@ -54,17 +54,17 @@
 
     <!-- Lanzar terminal Foot con Super + Enter -->
     <keybind key="W-Return">
-      <action name="Execute" command="foot" />
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" foot'</command></action>
     </keybind>
 
     <!-- Lanzar Fuzzel con Super + D -->
     <keybind key="W-d">
-      <action name="Execute" command="fuzzel" />
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" fuzzel'</command></action>
     </keybind>
 
     <!-- Lanzar selector de wallpapers dentro de Foot con Super + W -->
     <keybind key="W-w">
-      <action name="Execute"><command>sh -c 'exec foot -e "$HOME/.config/labwc/wallpaper-selector.sh"'</command></action>
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" foot -e "$HOME/.config/labwc/wallpaper-selector.sh"'</command></action>
     </keybind>
 
     <!-- Cambiar entre Workspaces con Super + 1, 2, 3, 4 -->
@@ -90,20 +90,20 @@
     </keybind>
     <!-- Menú de red (fuzzel): estado, Wi-Fi, nmtui y diagnóstico -->
     <keybind key="W-n">
-      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/net-menu"'</command></action>
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/net-menu"'</command></action>
     </keybind>
 
     <!-- Menú Bluetooth (terminal): conectados arriba, disponibles debajo -->
     <keybind key="W-S-n">
-      <action name="Execute"><command>sh -c 'exec foot -e "$HOME/.local/bin/bt-menu"'</command></action>
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" foot -e "$HOME/.local/bin/bt-menu"'</command></action>
     </keybind>
 
     <!-- Restaurar lienzo + posiciones originales y acomodar en tiling -->
     <keybind key="W-S-v">
-      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/reset-desktop"'</command></action>
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/reset-desktop"'</command></action>
     </keybind>
 <keybind key="W-m">
-  <action name="Execute"><command>sh -c 'exec "$HOME/.config/labwc/power-menu.sh"'</command></action>
+  <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.config/labwc/power-menu.sh"'</command></action>
 </keybind>
 <keybind key="XF86AudioRaiseVolume">
   <action name="Execute" command="wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+" />
@@ -122,21 +122,23 @@
 </keybind>
     <keybind key="W-b">
   <action name="Execute">
-    <command>sh -c 'exec "$HOME/.local/bin/bar-selector"'</command>
+    <command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/bar-selector"'</command>
   </action>
 </keybind>
   <keybind key="W-S-b">
     <action name="Execute">
-      <command>sh -c 'exec "$HOME/.local/bin/fuente-selector"'</command>
+      <command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/fuente-selector"'</command>
     </action>
   </keybind>
     <!-- Centrar la ventana activa con Super + V -->
     <keybind key="W-v"><action name="AutoPlace" policy="center" /></keybind>
-    <keybind key="W-C-equal"><action name="ZoomIn" /></keybind>
-    <keybind key="W-C-minus"><action name="ZoomOut" /></keybind>
-    <keybind key="W-C-0"><action name="ToggleMagnify" /></keybind>
+    <!-- Zoom real de cámara (scale + pan de la salida, no lupa) -->
+    <keybind key="W-equal"><action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/labwc-infinite" ctl zoom-in'</command></action></keybind>
+    <keybind key="W-plus"><action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/labwc-infinite" ctl zoom-in'</command></action></keybind>
+    <keybind key="W-minus"><action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/labwc-infinite" ctl zoom-out'</command></action></keybind>
+    <!-- Volver a 1.0x conservando las coordenadas lógicas -->
+    <keybind key="W-S-h"><action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/labwc-infinite" ctl zoom-reset'</command></action></keybind>
   </keyboard>
-  <magnifier><width>-1</width><height>-1</height><increment>0.15</increment></magnifier>
   <mouse>
     <default />
     <context name="Frame">

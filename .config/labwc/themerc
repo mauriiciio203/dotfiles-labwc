@@ -2,6 +2,10 @@ window.active.title.bg.color: #29361f
 window.active.label.text.color: #c9ccc7
 window.inactive.title.bg.color: #29361f
 window.inactive.label.text.color: #728068
+window.active.title.separator.color: #BACCA3
+window.inactive.title.separator.color: #BACCA3
+window.active.button.unpressed.image.color: #c9ccc7
+window.inactive.button.unpressed.image.color: #728068
 border.width: 2
 
 menu.bg.color: #29361f

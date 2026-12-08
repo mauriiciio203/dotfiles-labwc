@@ -5,6 +5,15 @@ set -eu
 state="$XDG_RUNTIME_DIR/poemwc-${WAYLAND_DISPLAY##*/}"
 umask 077
 mkdir -p "$state"
+# Waybar necesita el bus de sesión; labwc puede no haberlo heredado.
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+    envf="$XDG_RUNTIME_DIR/poemwc/session.env"
+    if [ -r "$envf" ]; then
+        # shellcheck disable=SC1090
+        . "$envf"
+        export DBUS_SESSION_BUS_ADDRESS DBUS_SESSION_BUS_PID
+    fi
+fi
 name=$1; shift
 case "$name" in waybar|swaybg) ;; *) exit 2;; esac
 exec 9>"$state/$name.lock"

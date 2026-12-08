@@ -118,7 +118,7 @@ case "${1:-}" in
         exit 0 ;;
     --diag)
         printf '== nmcli ==\n'
-        if has nmcli; then nmcli general status 2>/dev/null; nmcli device status 2>/dev/null; else printf 'nmcli no instalado\n'; fi
+        if has nmcli; then nmcli general status 2>/dev/null; nmcli device status 2>/dev/null; else printf 'nmcli no instalado (usa nmtui)\n'; fi
         printf '\n== servicio ==\n'
         "$SERVICE" status nm 2>/dev/null || :
         printf '\n== estado ==\n'
@@ -138,19 +138,20 @@ head="NetworkManager: $state"
 [ -n "${ssid:-}" ] || ssid="sin Wi-Fi activo"
 head="$head | $ssid"
 
-options="Estado de la red
-Wi-Fi: escanear y conectar
+options="Estado de la red"
+has nmcli && options="$options
+Wi-Fi: escanear y conectar"
+options="$options
 Abrir nmtui (recomendado)
-Activar/desactivar Wi-Fi
-Editor de conexiones
-Diagnóstico
+nmtui (OG)"
+has nmcli && options="$options
+Activar/desactivar Wi-Fi"
+has nmtui && options="$options
+Editor de conexiones"
+options="$options
+Diagnóstico"
+has nmcli && options="$options
 Reiniciar NetworkManager (puede cortar la conexión)"
-
-if ! has nmcli; then
-    options="Estado de la red
-Diagnóstico
-Abrir gestor de red del sistema"
-fi
 
 choice=$(menu "$options")
 [ -n "${choice:-}" ] || exit 0
@@ -165,6 +166,13 @@ case "$choice" in
             terminal "nmtui"
         else
             notify "Red" "nmtui no está disponible o NetworkManager no se pudo iniciar."
+        fi ;;
+    "nmtui (OG)")
+        if has nmtui; then
+            # Modo original: abre nmtui sin intentar arrancar el servicio.
+            terminal "nmtui"
+        else
+            notify "Red" "nmtui no está disponible."
         fi ;;
     "Activar/desactivar Wi-Fi")
         if ! nm_ensure || ! has nmcli; then

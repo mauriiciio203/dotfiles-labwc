@@ -1,8 +1,27 @@
 #!/bin/sh
 bin="$HOME/.local/bin"
-if command -v dbus-update-activation-environment >/dev/null && [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
-    dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP >/dev/null 2>&1 || :
+runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+[ -d "$runtime" ] || runtime=/tmp
+state="$runtime/poemwc"
+envfile="$state/session.env"
+
+# Labwc puede iniciarse sin un bus D-Bus de sesión (por ejemplo desde un TTY).
+# Poemwc crea uno privado y lo conserva para Waybar, menús y notificaciones.
+"$bin/poem-exec" >/dev/null 2>&1 || :
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -r "$envfile" ]; then
+    # shellcheck disable=SC1090
+    . "$envfile"
+    export DBUS_SESSION_BUS_ADDRESS DBUS_SESSION_BUS_PID
 fi
+export XDG_CURRENT_DESKTOP=labwc
+export XDG_SESSION_TYPE=wayland
+
+if command -v dbus-update-activation-environment >/dev/null 2>&1 &&
+   [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+    dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP \
+        XDG_SESSION_TYPE XDG_RUNTIME_DIR >/dev/null 2>&1 || :
+fi
+
 # En equipos donde la sesión no inicia PipeWire, usa su lanzador sin bloquear Labwc.
 if command -v pipewire >/dev/null && ! pgrep -u "$(id -u)" -x pipewire >/dev/null; then
     if command -v pipewire-launcher >/dev/null; then pipewire-launcher &
@@ -12,11 +31,13 @@ if command -v pipewire >/dev/null && ! pgrep -u "$(id -u)" -x pipewire >/dev/nul
         command -v pipewire-pulse >/dev/null && pipewire-pulse &
     fi
 fi
+
 "$bin/fuente-aplicar" --no-reload
 "$HOME/.config/labwc/wallpaper-selector.sh" --restore
-"$bin/wal-waybar"
+"$bin/wal-waybar" --no-reload
+"$bin/poem-exec" "$bin/bar-aplicar"
 # BEGIN labwc-infinite
 if [ -x "$bin/labwc-infinite" ] && [ -n "${XDG_RUNTIME_DIR:-}" ]; then
-    "$bin/labwc-infinite" daemon > "$XDG_RUNTIME_DIR/labwc-infinite.log" 2>&1 &
+    "$bin/poem-exec" "$bin/labwc-infinite" daemon > "$XDG_RUNTIME_DIR/labwc-infinite.log" 2>&1 &
 fi
 # END labwc-infinite

@@ -1,13 +1,12 @@
 <labwc_config>
   <core>
-    <gap>4</gap>
+    <gap>24</gap>
     <resizeBorder>0</resizeBorder>
   </core>
   <theme>
     <name>sin-bordes</name>
     <cornerRadius>0</cornerRadius>
+    <keepBorder>yes</keepBorder>
+    <maximizedDecoration>none</maximizedDecoration>
   </theme>
-  <windowRules>
-    <windowRule identifier="*" serverDecoration="no" />
-  </windowRules>
 </labwc_config>

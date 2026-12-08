@@ -52,6 +52,6 @@ if command -v wal >/dev/null 2>&1; then
     fi
 fi
 
-# SIGUSR2 a Waybar: actualiza colores sin liberar su zona exclusiva y sin
-# tocar las ventanas. Nunca se llama a `labwc --reconfigure` aquí.
+# wal-waybar actualiza Waybar y tema-aplicar recarga los bordes de labwc con
+# SIGHUP (equivalente seguro a --reconfigure: no recoloca ventanas flotantes).
 exec "$bin/wal-waybar"

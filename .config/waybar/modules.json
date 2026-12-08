@@ -3,12 +3,18 @@
         "exec": "sh -c 'for f in /sys/class/power_supply/BAT*/capacity; do [ -r \"$f\" ] || continue; read -r n < \"$f\"; printf \"bat %s\\n\" \"$n\"; exit; done; echo \"bat --\"'",
         "interval": 10
     },
-    "clock": {
-        "format": "{:%H:%M}"
-    },
     "custom/user": {
         "exec": "id -un",
         "interval": "once"
+    },
+    "custom/coords": {
+        "exec": "$HOME/.local/bin/canvas-coords",
+        "restart-interval": 2,
+        "tooltip": false,
+        "on-click": "sh -c '$HOME/.local/bin/labwc-infinite ctl home 2>/dev/null || true'"
+    },
+    "clock": {
+        "format": "{:%H:%M}"
     },
     "custom/ws": {
         "exec": "echo 'I II III IV'",

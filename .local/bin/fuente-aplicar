@@ -1,24 +1,78 @@
 #!/bin/sh
+# Poemwc — aplica Xanh Mono Italic, EB Garamond o la fuente del sistema.
+# Mantiene el estado reversible en ~/.config/waybar/fuente-estado.
 set -eu
 cfg="$HOME/.config"
-mode=garamond
+mode=xanh
 [ ! -f "$cfg/waybar/fuente-estado" ] || read -r mode < "$cfg/waybar/fuente-estado" || :
+
 case "$mode" in
-    xanh) font='Xanh Mono:style=Italic:size=12'; fuzzel=$font; spacing=0; css='"Xanh Mono", monospace; font-style: italic';;
+    xanh)
+        font='Xanh Mono:style=Italic:size=12'
+        fuzzel=$font
+        spacing=0
+        css='"Xanh Mono", monospace; font-style: italic'
+        family='Xanh Mono'
+        aliases=yes ;;
+    system|default|sistema)
+        mode=system
+        font='monospace:size=12'
+        fuzzel='sans-serif:size=10'
+        spacing=0
+        css='sans-serif'
+        family=
+        aliases=no ;;
     # "original"/"jetbrains" eran estados antiguos: ahora el diseño usa EB Garamond.
-    *) mode=garamond; font='EB Garamond:size=10.5'; fuzzel='EB Garamond:size=10'; spacing=-1; css='"EB Garamond", serif';;
+    *)
+        mode=garamond
+        font='EB Garamond:size=10.5'
+        fuzzel='EB Garamond:size=10'
+        spacing=-1
+        css='"EB Garamond", serif'
+        family='EB Garamond'
+        aliases=yes ;;
 esac
+
 change() {
     f=$1; shift
+    [ -f "$f" ] || return 0
     tmp=$(mktemp "$f.XXXXXX")
     if sed "$@" "$f" > "$tmp"; then
         if cmp -s "$tmp" "$f"; then rm -f "$tmp"; else mv -f "$tmp" "$f"; fi
-    else rm -f "$tmp"; return 1; fi
+    else
+        rm -f "$tmp"
+        return 1
+    fi
 }
+
 change "$cfg/foot/foot.ini" -e "s|^font=.*|font=$font|" -e "s|^letter-spacing=.*|letter-spacing=$spacing|"
 change "$cfg/fuzzel/fuzzel.ini" -e "s|^font=.*|font=$fuzzel|"
-family=${font%%:*}
-change "$cfg/fontconfig/conf.d/65-poemwc-fonts.conf" -e "s|<prefer><family>[^<]*</family>|<prefer><family>$family</family>|"
+
+mkdir -p "$cfg/fontconfig/conf.d"
+fcfile="$cfg/fontconfig/conf.d/65-poemwc-fonts.conf"
+tmp=$(mktemp "$fcfile.XXXXXX")
+if [ "$aliases" = yes ]; then
+    cat > "$tmp" <<EOF
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <alias><family>monospace</family><prefer><family>$family</family></prefer></alias>
+  <alias><family>sans-serif</family><prefer><family>$family</family></prefer></alias>
+  <alias><family>serif</family><prefer><family>$family</family></prefer></alias>
+</fontconfig>
+EOF
+else
+    cat > "$tmp" <<'EOF'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <!-- Poemwc: System Default; sin alias propios. -->
+</fontconfig>
+EOF
+fi
+if cmp -s "$tmp" "$fcfile"; then rm -f "$tmp"; else mv -f "$tmp" "$fcfile"; fi
+command -v fc-cache >/dev/null 2>&1 && fc-cache -f >/dev/null 2>&1 || :
+
 # Tamaño base para el modo lanzado directamente, sin reiniciar Waybar.
 newfont=$(printf '.modules-center label { font-family: %s; font-size: 17px; }\n' "$css")
 if [ ! -f "$cfg/waybar/font.css" ] || [ "$newfont" != "$(cat "$cfg/waybar/font.css")" ]; then

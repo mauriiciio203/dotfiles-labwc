@@ -1,5 +1,5 @@
 #!/bin/sh
-# Selector de tipografía Poemwc: solo Xanh Mono Italic y EB Garamond.
+# Selector de tipografía Poemwc: Xanh Mono Italic, EB Garamond o sistema.
 set -u
 opciones=
 if fc-list : family 2>/dev/null | grep -iq 'Xanh Mono'; then
@@ -9,11 +9,8 @@ if fc-list : family 2>/dev/null | grep -iq 'EB Garamond'; then
     opciones="${opciones:+$opciones
 }EB Garamond"
 fi
-if [ -z "$opciones" ]; then
-    command -v notify-send >/dev/null 2>&1 &&
-        notify-send -a 'Fuentes' 'No hay fuentes Poemwc instaladas' 'Ejecuta install.sh o instala Xanh Mono Italic y EB Garamond.' >/dev/null 2>&1 || :
-    exit 1
-fi
+opciones="${opciones:+$opciones
+}System Default"
 
 eleccion=$(printf '%s\n' "$opciones" | fuzzel --dmenu --prompt 'Fuente > ')
 
@@ -24,6 +21,10 @@ case "$eleccion" in
         ;;
     'EB Garamond')
         echo garamond > "$HOME/.config/waybar/fuente-estado"
+        exec "$HOME/.local/bin/fuente-aplicar"
+        ;;
+    'System Default')
+        echo system > "$HOME/.config/waybar/fuente-estado"
         exec "$HOME/.local/bin/fuente-aplicar"
         ;;
 esac

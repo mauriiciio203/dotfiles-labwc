@@ -1,0 +1,59 @@
+#!/bin/sh
+# Poemwc — ejecuta un comando con el bus de sesión de Poemwc.
+# Si labwc no arrancó desde una sesión D-Bus, crea una privada y la conserva
+# en $XDG_RUNTIME_DIR/poemwc/session.env para Waybar y los menús.
+set -u
+
+runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+[ -d "$runtime" ] || runtime=/tmp
+state="$runtime/poemwc"
+envfile="$state/session.env"
+
+mkdir -p "$state" 2>/dev/null || :
+chmod 700 "$state" 2>/dev/null || :
+
+load_env() {
+    [ -r "$envfile" ] || return 1
+    # shellcheck disable=SC1090
+    . "$envfile"
+    [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || return 1
+    if [ -n "${DBUS_SESSION_BUS_PID:-}" ]; then
+        kill -0 "$DBUS_SESSION_BUS_PID" 2>/dev/null || return 1
+    fi
+    export DBUS_SESSION_BUS_ADDRESS DBUS_SESSION_BUS_PID
+    return 0
+}
+
+start_bus() {
+    command -v dbus-daemon >/dev/null 2>&1 || return 1
+    out=$(dbus-daemon --session --fork --print-address=1 --print-pid=1 2>/dev/null) || return 1
+    addr=$(printf '%s\n' "$out" | sed -n '1p')
+    pid=$(printf '%s\n' "$out" | sed -n '2p')
+    [ -n "$addr" ] || return 1
+    case "$addr" in unix:*) ;; *) return 1 ;; esac
+    esc=$(printf '%s' "$addr" | sed "s/'/'\\\\''/g")
+    {
+        printf "DBUS_SESSION_BUS_ADDRESS='%s'\n" "$esc"
+        printf "DBUS_SESSION_BUS_PID='%s'\n" "$pid"
+        printf 'export DBUS_SESSION_BUS_ADDRESS DBUS_SESSION_BUS_PID\n'
+    } > "$envfile" 2>/dev/null || :
+    chmod 600 "$envfile" 2>/dev/null || :
+    DBUS_SESSION_BUS_ADDRESS=$addr
+    DBUS_SESSION_BUS_PID=$pid
+    export DBUS_SESSION_BUS_ADDRESS DBUS_SESSION_BUS_PID
+}
+
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+    load_env || start_bus || :
+elif [ -n "${DBUS_SESSION_BUS_PID:-}" ]; then
+    kill -0 "$DBUS_SESSION_BUS_PID" 2>/dev/null || {
+        unset DBUS_SESSION_BUS_ADDRESS DBUS_SESSION_BUS_PID
+        load_env || start_bus || :
+    }
+fi
+
+if [ "$#" -eq 0 ]; then
+    printf '%s\n' "${DBUS_SESSION_BUS_ADDRESS:-sin-bus}"
+    exit 0
+fi
+exec "$@"

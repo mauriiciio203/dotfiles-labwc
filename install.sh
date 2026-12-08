@@ -1,22 +1,12 @@
 #!/bin/sh
 # Poemwc installer: Labwc + Waybar + Infinite Desktop.
-# Uso / Usage: sh install.sh [opciones] | sh install.sh --restore ID | --restore-net ID
+# Uso / Usage:
+#   sh install.sh [opciones]
+#   curl -fsSL https://raw.githubusercontent.com/mauriiciio203/dotfiles-labwc/main/install.sh | sh
+#   sh install.sh --restore ID | --restore-net ID
 set -u
 (set -o pipefail) 2>/dev/null && set -o pipefail
-umask 077
-
-root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-[ "$(id -u)" -ne 0 ] || { echo 'No ejecutes como root. / Do not run as root.' >&2; exit 1; }
-
-state="$HOME/.local/state/poemwc/backups"
-netstate="$HOME/.local/state/poemwc/network"
-distro=unknown
-pm=unknown
-init=unknown
-dotbackup=
-net_id=none
-offline=no
-fonts_changed=no
+umask 022
 
 # ---------- Idioma / Language ----------
 lang=en
@@ -38,6 +28,7 @@ usage() {
     if [ "$lang" = es ]; then
         cat <<'EOF'
 Uso: sh install.sh [opciones]
+     curl -fsSL .../install.sh | sh -s -- [opciones]
      sh install.sh --restore ID | --restore-net ID
 
 Opciones:
@@ -53,11 +44,13 @@ Opciones:
   --restore-net ID       Restaura la configuración de red de un backup
   -h, --help             Muestra esta ayuda
 
-Variables: CARGO, CARGO_TARGET_DIR, DOTFILES_REPO, DOTFILES_DIR, DOTFILES_BRANCH
+Variables: CARGO, CARGO_TARGET_DIR, DOTFILES_REPO, DOTFILES_DIR,
+           DOTFILES_BRANCH, DOTFILES_TARBALL
 EOF
     else
         cat <<'EOF'
 Usage: sh install.sh [options]
+       curl -fsSL .../install.sh | sh -s -- [options]
        sh install.sh --restore ID | --restore-net ID
 
 Options:
@@ -73,10 +66,60 @@ Options:
   --restore-net ID       Restore network configuration from a backup
   -h, --help             Show this help
 
-Variables: CARGO, CARGO_TARGET_DIR, DOTFILES_REPO, DOTFILES_DIR, DOTFILES_BRANCH
+Variables: CARGO, CARGO_TARGET_DIR, DOTFILES_REPO, DOTFILES_DIR,
+           DOTFILES_BRANCH, DOTFILES_TARBALL
 EOF
     fi
 }
+
+# ---------- Rutas XDG / XDG paths ----------
+home=${HOME:-}
+config_dir=${XDG_CONFIG_HOME:-$home/.config}
+data_dir=${XDG_DATA_HOME:-$home/.local/share}
+cache_dir=${XDG_CACHE_HOME:-$home/.cache}
+state_base=${XDG_STATE_HOME:-$home/.local/state}
+bin_dir=$home/.local/bin
+state="$state_base/poemwc/backups"
+netstate="$state_base/poemwc/network"
+
+# ---------- Argumentos / arguments ----------
+mode=full
+infinite=yes
+want_deps=yes
+want_system=yes
+force_net=no
+dry=no
+check=no
+restore_id=
+restore_net_id=
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --restore)
+            [ "$#" -ge 2 ] || die 'Uso: sh install.sh --restore ID' 'Usage: sh install.sh --restore ID'
+            restore_id=$2; shift ;;
+        --restore-net)
+            [ "$#" -ge 2 ] || die 'Uso: sh install.sh --restore-net ID' 'Usage: sh install.sh --restore-net ID'
+            restore_net_id=$2; shift ;;
+        --full) mode=full ;;
+        --no-deps) want_deps=no ;;
+        --no-system) want_system=no ;;
+        --enable-network) force_net=yes ;;
+        --with-infinite) infinite=yes; mode=dotfiles ;;
+        --without-infinite) infinite=no; mode=dotfiles ;;
+        --dry-run) dry=yes ;;
+        --check) check=yes ;;
+        -h|--help) usage; exit 0 ;;
+        --) ;;
+        *) die "Opción desconocida / unknown option: $1" "Opción desconocida / unknown option: $1" ;;
+    esac
+    shift
+done
+
+[ "$mode" = full ] || { want_deps=no; want_system=no; }
+
+[ -n "$home" ] && [ -d "$home" ] || die 'HOME no está definido.' 'HOME is not set.'
+[ -w "$home" ] || die 'No puedo escribir en HOME.' 'Cannot write to HOME.'
 
 # ---------- Privilegios / Privileges ----------
 priv() {
@@ -96,6 +139,10 @@ priv() {
         doas "$@"
         return $?
     fi
+    if command -v pkexec >/dev/null 2>&1; then
+        pkexec "$@"
+        return $?
+    fi
     if command -v su >/dev/null 2>&1; then
         _cmd=
         for _a in "$@"; do
@@ -105,8 +152,8 @@ priv() {
         su -c "$_cmd" root
         return $?
     fi
-    warn 'No hay sudo, doas ni su para ejecutar como root.' \
-         'No sudo, doas or su available to run as root.'
+    warn 'No hay sudo, doas, pkexec ni su para ejecutar como root.' \
+         'No sudo, doas, pkexec or su available to run as root.'
     return 1
 }
 
@@ -114,6 +161,7 @@ have_priv() {
     [ "$(id -u)" -eq 0 ] ||
         command -v sudo >/dev/null 2>&1 ||
         command -v doas >/dev/null 2>&1 ||
+        command -v pkexec >/dev/null 2>&1 ||
         command -v su >/dev/null 2>&1
 }
 
@@ -141,7 +189,8 @@ detect_distro() {
         *opensuse*|*" suse "*) distro=opensuse ;;
         *" gentoo "*) distro=gentoo ;;
         *" exherbo "*) distro=exherbo ;;
-        *" debian "*|*" ubuntu "*) distro=debian ;;
+        *" fedora "*|*" rhel "*|*" centos "*|*" almalinux "*|*" rocky "*) distro=fedora ;;
+        *" debian "*|*" ubuntu "*|*" linuxmint "*) distro=debian ;;
         *) distro=unknown ;;
     esac
 }
@@ -152,6 +201,7 @@ detect_pm() {
         void) pm=xbps ;;
         alpine|chimera) pm=apk ;;
         debian) pm=apt ;;
+        fedora) pm=dnf ;;
         opensuse) pm=zypper ;;
         gentoo) pm=emerge ;;
         exherbo) pm=cave ;;
@@ -160,13 +210,13 @@ detect_pm() {
         openbsd) pm=pkg_add ;;
         netbsd) pm=pkgin ;;
         *)
-            for _c in pacman xbps-install apk apt-get zypper emerge cave nix pkg pkg_add pkgin; do
+            for _c in pacman xbps-install apk apt-get dnf zypper emerge cave nix pkg pkg_add pkgin; do
                 if command -v "$_c" >/dev/null 2>&1; then
                     case "$_c" in
                         pacman) pm=pacman ;; xbps-install) pm=xbps ;; apk) pm=apk ;;
-                        apt-get) pm=apt ;; zypper) pm=zypper ;; emerge) pm=emerge ;;
-                        cave) pm=cave ;; nix) pm=nix ;; pkg) pm=pkg ;;
-                        pkg_add) pm=pkg_add ;; pkgin) pm=pkgin ;;
+                        apt-get) pm=apt ;; dnf) pm=dnf ;; zypper) pm=zypper ;;
+                        emerge) pm=emerge ;; cave) pm=cave ;; nix) pm=nix ;;
+                        pkg) pm=pkg ;; pkg_add) pm=pkg_add ;; pkgin) pm=pkgin ;;
                     esac
                     break
                 fi
@@ -193,14 +243,19 @@ detect_init() {
     fi
 }
 
+detect_distro
+detect_pm
+detect_init
+
 # ---------- Paquetes / Packages ----------
 pkg_sync() {
     [ "${dry:-no}" = yes ] && return 0
     case "$pm" in
         pacman) priv pacman -Sy --noconfirm ;;
-        xbps)   priv xbps-install -Suy >/dev/null 2>&1 ;;
+        xbps)   priv xbps-install -S >/dev/null 2>&1 ;;
         apk)    priv apk update ;;
         apt)    priv env DEBIAN_FRONTEND=noninteractive apt-get update ;;
+        dnf)    priv dnf -y makecache ;;
         zypper) priv zypper --non-interactive refresh ;;
         emerge) priv emaint sync -a ;;
         cave)   priv cave sync ;;
@@ -222,6 +277,7 @@ pkg_install() {
         xbps)    priv xbps-install -y "$@" ;;
         apk)     priv apk add "$@" ;;
         apt)     priv env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@" ;;
+        dnf)     priv dnf install -y "$@" ;;
         zypper)  priv zypper --non-interactive install "$@" ;;
         emerge)  priv emerge --noreplace "$@" ;;
         cave)    priv cave resolve -x "$@" ;;
@@ -246,20 +302,118 @@ pkg_install_many() {
     return 0
 }
 
+enable_alpine_community() {
+    [ "$pm" = apk ] || return 0
+    [ "${dry:-no}" = no ] || return 0
+    if grep -qE '/community([[:space:]]|$)' /etc/apk/repositories 2>/dev/null; then
+        return 0
+    fi
+    _repo=
+    _main=$(grep -E '^https?://[^ ]*/alpine/[^/]+/main$' /etc/apk/repositories 2>/dev/null | head -n1)
+    if [ -n "$_main" ]; then
+        _repo="${_main%/main}/community"
+    else
+        _ver=$(sed -n 's/^VERSION_ID="\{0,1\}\([0-9][0-9.]*\).*/\1/p' /etc/os-release 2>/dev/null | head -n1)
+        [ -n "$_ver" ] && _repo="https://dl-cdn.alpinelinux.org/alpine/v$_ver/community"
+    fi
+    [ -n "$_repo" ] || {
+        warn 'No pude detectar el repositorio community de Alpine.' \
+             'Could not detect the Alpine community repository.'
+        return 1
+    }
+    log "Habilitando Alpine community / enabling Alpine community: $_repo"
+    if priv sh -c "printf '%s\n' '$_repo' >> /etc/apk/repositories"; then
+        priv apk update || warn 'apk update falló tras añadir community.' 'apk update failed after enabling community.'
+    else
+        warn 'No se pudo escribir /etc/apk/repositories (faltan permisos).' \
+             'Could not write /etc/apk/repositories (missing permissions).'
+        warn 'Añade manualmente / add manually: echo '"$_repo"' | sudo tee -a /etc/apk/repositories' \
+             'Then run: sudo apk update'
+        return 1
+    fi
+}
+
+# ---------- Autocarga vía curl / self-bootstrap ----------
+root=$(CDPATH='' cd -- "$(dirname -- "$0")" 2>/dev/null && pwd || printf '.')
+sane_root=yes
+[ -d "$root/.config" ] && [ -d "$root/.local" ] || sane_root=no
+
+bootstrap_remote() {
+    [ "$sane_root" = no ] || return 0
+    [ "${POEMWC_BOOTSTRAPPED:-no}" = no ] || die 'Repositorio incompleto tras la descarga.' 'Repository incomplete after download.'
+    if [ "${dry:-no}" = yes ]; then
+        printf '  [dry] descargaría el repositorio y ejecutaría install.sh\n'
+        return 0
+    fi
+    _repo=${DOTFILES_REPO:-https://github.com/mauriiciio203/dotfiles-labwc.git}
+    _branch=${DOTFILES_BRANCH:-main}
+    _dest=${DOTFILES_DIR:-$data_dir/poemwc/src}
+
+    # Si ya hay una copia utilizable, se usa (aunque no haya red).
+    if [ -d "$_dest/.config" ] && [ -d "$_dest/.local" ]; then
+        exec env POEMWC_BOOTSTRAPPED=yes sh "$_dest/install.sh" "$@"
+    fi
+
+    # Herramientas mínimas para descargar.
+    _need=
+    command -v tar >/dev/null 2>&1 || _need="$_need tar"
+    if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
+        _need="$_need curl"
+    fi
+    if [ -n "$_need" ]; then
+        log "Instalando herramientas de descarga / installing download tools:$_need"
+        pkg_sync >/dev/null 2>&1 || :
+        # shellcheck disable=SC2086
+        pkg_install_many $_need || :
+    fi
+
+    _tmp=$(mktemp -d "${TMPDIR:-/tmp}/poemwc.XXXXXX") || die 'No se pudo crear un temporal.' 'Could not create a temp dir.'
+    trap 'rm -rf "$_tmp"' EXIT HUP INT TERM
+    _base=${_repo%.git}
+    _tar=${DOTFILES_TARBALL:-https://codeload.github.com/${_base#https://github.com/}/tar.gz/refs/heads/$_branch}
+    _archive="$_tmp/repo.tar.gz"
+    log "Descargando / downloading: $_tar"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 300 "$_tar" -o "$_archive" ||
+            die 'No se pudo descargar el repositorio.' 'Could not download the repository.'
+    elif command -v wget >/dev/null 2>&1; then
+        wget -O "$_archive" "$_tar" ||
+            die 'No se pudo descargar el repositorio.' 'Could not download the repository.'
+    else
+        die 'Necesitas curl o wget.' 'curl or wget is required.'
+    fi
+    mkdir -p "$_tmp/unpack"
+    tar -xzf "$_archive" -C "$_tmp/unpack" ||
+        die 'No se pudo extraer el repositorio.' 'Could not extract the repository.'
+    _src=$(find "$_tmp/unpack" -mindepth 1 -maxdepth 1 -type d | head -n1)
+    [ -n "$_src" ] && [ -d "$_src/.config" ] && [ -d "$_src/.local" ] ||
+        die 'El archivo descargado no contiene las dotfiles.' 'Downloaded archive does not contain the dotfiles.'
+
+    mkdir -p "$(dirname "$_dest")"
+    if [ -e "$_dest" ]; then
+        _bak="$_dest.bak.$(date +%Y%m%d-%H%M%S)"
+        warn "Moviendo copia anterior / moving previous copy: $_bak"
+        mv "$_dest" "$_bak" || die "No se pudo mover $_dest" "Could not move $_dest"
+    fi
+    mv "$_src" "$_dest" || die "No se pudo instalar en $_dest" "Could not install to $_dest"
+    rm -rf "$_tmp"
+    trap - EXIT HUP INT TERM
+    exec env POEMWC_BOOTSTRAPPED=yes sh "$_dest/install.sh" "$@"
+}
+
+# Repetición de argumentos para el bootstrap.
+bootstrap_remote "$@"
+
 # ---------- Preflight ----------
 preflight() {
-    [ -n "${HOME:-}" ] && [ -d "$HOME" ] ||
-        die 'HOME no está definido.' 'HOME is not set.'
-    [ -w "$HOME" ] ||
-        die 'No puedo escribir en HOME.' 'Cannot write to HOME.'
     case ":$PATH:" in
-        *":$HOME/.local/bin:"*) ;;
-        *) PATH="$HOME/.local/bin:$PATH"; export PATH ;;
+        *":$bin_dir:"*) ;;
+        *) PATH="$bin_dir:$PATH"; export PATH ;;
     esac
     [ -d "$root/.config" ] && [ -d "$root/.local" ] ||
         die "Repositorio incompleto: $root" "Incomplete repository: $root"
 
-    _avail=$(df -Pk "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')
+    _avail=$(df -Pk "$home" 2>/dev/null | awk 'NR==2 {print $4}')
     case "$_avail" in
         ''|*[!0-9]*) ;;
         *) [ "$_avail" -ge 262144 ] ||
@@ -269,8 +423,12 @@ preflight() {
 
     if [ "${dry:-no}" = no ] && [ "${check:-no}" = no ] &&
        { [ "$want_deps" = yes ] || [ "$want_system" = yes ]; } && ! have_priv; then
-        die 'Se necesita sudo/doas/su para paquetes o servicios. Usa --no-deps --no-system.' \
-            'sudo/doas/su is required for packages or services. Use --no-deps --no-system.'
+        warn 'Sin sudo/doas/pkexec/su: se instalarán solo los archivos de usuario.' \
+             'No sudo/doas/pkexec/su: only user files will be installed.'
+        warn 'Usa --no-deps --no-system para evitar este aviso.' \
+             'Use --no-deps --no-system to silence this warning.'
+        want_deps=no
+        want_system=no
     fi
 
     if [ "${check:-no}" = no ] && { [ "$want_deps" = yes ] || [ "$infinite" = yes ]; }; then
@@ -281,9 +439,6 @@ preflight() {
                 warn 'Sin red: se omitirán descargas y se usará lo que ya esté en caché.' \
                      'No network: downloads will be skipped and existing caches used.'
             fi
-        else
-            warn 'curl no está instalado; se intentará instalarlo primero.' \
-                 'curl is not installed; the installer will try to install it first.'
         fi
     fi
 }
@@ -292,10 +447,10 @@ preflight() {
 run_checks() {
     _fail=0
     log 'Comprobando scripts...' 'Checking scripts...'
-    for _f in "$root/install.sh" "$root/bootstrap.sh" "$root"/.config/labwc/*.sh "$root"/.local/bin/*; do
+    for _f in "$root/install.sh" "$root"/.config/labwc/*.sh "$root"/.config/labwc/scripts/*.sh "$root"/.local/bin/*; do
         [ -f "$_f" ] || continue
         case "$_f" in
-            *.sh|*/install.sh|*/bootstrap.sh|*/.local/bin/*) ;;
+            *.sh|*/install.sh|*/.local/bin/*) ;;
             *) continue ;;
         esac
         if sh -n "$_f" 2>/dev/null; then
@@ -308,7 +463,7 @@ run_checks() {
 
     log 'Comprobando XML...' 'Checking XML...'
     if command -v xmllint >/dev/null 2>&1; then
-        for _f in "$root"/.config/labwc/*.xml; do
+        for _f in "$root"/.config/labwc/*.xml "$root"/.config/labwc/conf.d/*.xml; do
             [ -f "$_f" ] || continue
             if xmllint --noout "$_f" 2>/dev/null; then
                 printf '   [ok] %s\n' "${_f#"$root"/}"
@@ -320,6 +475,13 @@ run_checks() {
     else
         warn 'xmllint no está instalado; se omite la validación XML.' \
              'xmllint is not installed; skipping XML validation.'
+    fi
+
+    if [ -s "$root/share/poemwc/poem.txt" ]; then
+        printf '   [ok] %s\n' "share/poemwc/poem.txt"
+    else
+        printf '   [!!] %s\n' "share/poemwc/poem.txt"
+        _fail=1
     fi
 
     log 'Comprobando Rust...' 'Checking Rust...'
@@ -336,8 +498,9 @@ run_checks() {
     fi
 
     log 'Herramientas / Tools'
-    for _c in labwc waybar foot fuzzel swaybg fzf chafa grim slurp nmcli bluetoothctl \
-        brightnessctl fc-list notify-send xmllint wal htop cava; do
+    for _c in labwc waybar foot fuzzel swaybg fzf chafa grim slurp nmtui nmcli \
+        bluetoothctl brightnessctl fc-list notify-send xmllint wal htop cava \
+        dbus-daemon dbus-launch wlr-randr poem; do
         if command -v "$_c" >/dev/null 2>&1; then
             printf '   [x] %s\n' "$_c"
         else
@@ -359,9 +522,11 @@ dry_run_plan() {
     printf '  distro=%s pm=%s init=%s\n' "$distro" "$pm" "$init"
     printf '  mode=%s infinite=%s deps=%s system=%s\n' "$mode" "$infinite" "$want_deps" "$want_system"
     printf '  repo=%s\n' "$root"
+    printf '  home=%s\n' "$home"
+    printf '  config=%s data=%s cache=%s state=%s\n' "$config_dir" "$data_dir" "$cache_dir" "$state_base"
     printf '  backups=%s\n' "$state"
     printf '  fonts=Xanh Mono Italic, EB Garamond\n'
-    printf '  files=.config .local .cache/wal\n'
+    printf '  files=.config .local .local/share/poemwc/poem.txt\n'
     printf '  build=labwc-infinite (cargo build --release --locked)\n'
     printf '  services=NetworkManager, bluetooth, PipeWire, brightness\n'
     log 'Ejecuta sin --dry-run para instalar.' 'Run without --dry-run to install.'
@@ -370,6 +535,7 @@ dry_run_plan() {
 # ---------- Backup de red / Network backup ----------
 backup_network() {
     [ "$want_system" = yes ] || return 0
+    [ "${dry:-no}" = no ] || return 0
     net_id=$(date +%Y%m%d-%H%M%S)
     _nb="$netstate/$net_id"
     mkdir -p "$_nb"; chmod 700 "$netstate" "$_nb"
@@ -405,14 +571,17 @@ has_connection() {
 install_core_tools() {
     [ "$want_deps" = yes ] || return 0
     _need=
-    command -v git >/dev/null 2>&1 || _need="$_need git"
-    command -v curl >/dev/null 2>&1 || _need="$_need curl"
-    if ! command -v cc >/dev/null 2>&1; then
+    for _c in git curl tar gzip; do
+        command -v "$_c" >/dev/null 2>&1 || _need="$_need $_c"
+    done
+    if ! command -v cc >/dev/null 2>&1 && ! command -v gcc >/dev/null 2>&1 &&
+       ! command -v clang >/dev/null 2>&1; then
         case "$pm" in
             pacman) _need="$_need base-devel" ;;
             xbps)   _need="$_need base-devel" ;;
             apk)    _need="$_need build-base" ;;
             apt)    _need="$_need build-essential" ;;
+            dnf)    _need="$_need gcc gcc-c++ make" ;;
             zypper) _need="$_need gcc make" ;;
             emerge) _need="$_need sys-devel/gcc" ;;
             cave)   _need="$_need sys-devel/gcc" ;;
@@ -443,10 +612,10 @@ install_core_tools() {
 deps_arch() {
     pkg_install_many \
         labwc waybar foot fuzzel swaybg fzf chafa imagemagick psmisc fontconfig libnotify \
-        python python-pip pipewire pipewire-audio pipewire-pulse pipewire-alsa wireplumber alsa-utils \
-        grim slurp xdg-desktop-portal xdg-desktop-portal-wlr dbus htop cava fastfetch \
-        networkmanager polkit util-linux procps-ng iproute2 libxml2 \
-        brightnessctl bluez bluez-utils ydotool
+        python python-pip pipewire pipewire-audio pipewire-pulse pipewire-alsa wireplumber \
+        alsa-utils grim slurp wl-clipboard xdg-desktop-portal xdg-desktop-portal-wlr \
+        xdg-utils dbus htop cava fastfetch networkmanager polkit util-linux procps-ng \
+        iproute2 libxml2 brightnessctl wlr-randr bluez bluez-utils xorg-xwayland
     pkg_install_many realtime-privileges || :
 }
 
@@ -454,10 +623,11 @@ deps_alpine() {
     pkg_install_many \
         labwc waybar foot fuzzel swaybg fzf chafa imagemagick psmisc fontconfig libnotify \
         python3 py3-pip pipewire wireplumber pipewire-pulse pipewire-alsa alsa-utils \
-        grim slurp xdg-desktop-portal xdg-desktop-portal-wlr dbus \
-        htop cava fastfetch git curl ca-certificates cargo rust build-base \
-        networkmanager networkmanager-tui dbus-openrc seatd seatd-openrc \
-        util-linux procps-ng libxml2-utils iproute2 brightnessctl bluez bluez-openrc
+        grim slurp wl-clipboard xdg-desktop-portal xdg-desktop-portal-wlr xdg-utils \
+        dbus dbus-x11 htop cava fastfetch git curl ca-certificates cargo rust build-base \
+        networkmanager networkmanager-cli networkmanager-tui networkmanager-wifi \
+        dbus-openrc seatd seatd-openrc util-linux procps-ng libxml2-utils iproute2 \
+        brightnessctl wlr-randr bluez bluez-openrc xwayland
     command -v cava >/dev/null 2>&1 || build_cava || warn 'cava no disponible / cava unavailable'
 }
 
@@ -465,27 +635,40 @@ deps_debian() {
     pkg_install_many \
         labwc waybar foot fuzzel swaybg fzf chafa imagemagick psmisc fontconfig libnotify-bin \
         python3 python3-pip pipewire wireplumber pipewire-pulse pipewire-audio alsa-utils \
-        grim slurp xdg-desktop-portal xdg-desktop-portal-wlr dbus htop cava fastfetch \
-        git curl ca-certificates cargo rustc build-essential network-manager policykit-1 rtkit \
-        util-linux procps iproute2 libxml2-utils brightnessctl bluez
+        grim slurp wl-clipboard xdg-desktop-portal xdg-desktop-portal-wlr xdg-utils \
+        dbus dbus-x11 htop cava fastfetch network-manager policykit-1 polkitd rtkit \
+        util-linux procps iproute2 libxml2-utils brightnessctl wlr-randr bluez xwayland \
+        git curl ca-certificates cargo rustc build-essential
+}
+
+deps_fedora() {
+    pkg_install_many \
+        labwc waybar foot fuzzel swaybg fzf chafa ImageMagick psmisc fontconfig libnotify \
+        python3 python3-pip pipewire wireplumber pipewire-pulseaudio alsa-utils \
+        grim slurp wl-clipboard xdg-desktop-portal xdg-desktop-portal-wlr xdg-utils \
+        dbus-daemon dbus-tools htop cava fastfetch NetworkManager polkit rtkit \
+        util-linux procps-ng iproute libxml2 brightnessctl wlr-randr bluez xwayland \
+        git curl ca-certificates cargo rust gcc gcc-c++ make
 }
 
 deps_void() {
     pkg_install_many \
         labwc Waybar foot fuzzel swaybg fzf chafa ImageMagick psmisc fontconfig libnotify \
         python3 python3-pip pipewire wireplumber alsa-pipewire alsa-utils \
-        grim slurp xdg-desktop-portal xdg-desktop-portal-wlr dbus htop cava fastfetch \
-        NetworkManager polkit rtkit util-linux procps-ng iproute2 libxml2 \
-        brightnessctl bluez seatd
+        grim slurp wl-clipboard xdg-desktop-portal xdg-desktop-portal-wlr xdg-utils \
+        dbus dbus-x11 htop cava fastfetch NetworkManager polkit rtkit util-linux \
+        procps-ng iproute2 libxml2 brightnessctl wlr-randr bluez seatd xorg-server-xwayland \
+        git curl ca-certificates rust cargo base-devel
 }
 
 deps_suse() {
     pkg_install_many \
         labwc waybar foot fuzzel swaybg fzf chafa ImageMagick psmisc fontconfig libnotify-tools \
         python3 python3-pip pipewire wireplumber pipewire-pulseaudio alsa-utils \
-        grim slurp xdg-desktop-portal xdg-desktop-portal-wlr dbus-1 htop cava fastfetch \
+        grim slurp wl-clipboard xdg-desktop-portal xdg-desktop-portal-wlr xdg-utils \
+        dbus-1 dbus-1-x11 htop cava fastfetch \
         git curl ca-certificates rust cargo gcc make NetworkManager polkit \
-        util-linux procps iproute2 libxml2-tools brightnessctl bluez
+        util-linux procps iproute2 libxml2-tools brightnessctl wlr-randr bluez xwayland
 }
 
 deps_gentoo() {
@@ -497,8 +680,8 @@ deps_gentoo() {
         x11-misc/xdg-desktop-portal-wlr sys-apps/dbus sys-process/htop media-sound/cava \
         app-misc/fastfetch dev-vcs/git net-misc/curl app-misc/ca-certificates dev-lang/rust \
         sys-devel/gcc net-misc/networkmanager sys-auth/polkit sys-apps/util-linux \
-        sys-process/procps sys-apps/iproute2 dev-libs/libxml2 app-misc/brightnessctl \
-        net-wireless/bluez sys-auth/seatd
+        sys-process/procps sys-apps/iproute2 dev-libs/libxml2 app-misc/brightnessctl gui-apps/wlr-randr \
+        net-wireless/bluez sys-auth/seatd x11-base/xwayland
 }
 
 deps_exherbo() {
@@ -510,7 +693,7 @@ deps_exherbo() {
         x11-misc/xdg-desktop-portal-wlr sys-apps/dbus sys-process/htop media-sound/cava \
         dev-vcs/git net-misc/curl app-misc/ca-certificates dev-lang/rust sys-devel/gcc \
         net-misc/networkmanager sys-auth/polkit sys-apps/util-linux sys-process/procps \
-        sys-apps/iproute2 dev-libs/libxml2 app-misc/brightnessctl net-wireless/bluez sys-auth/seatd
+        sys-apps/iproute2 dev-libs/libxml2 app-misc/brightnessctl gui-apps/wlr-randr net-wireless/bluez sys-auth/seatd
 }
 
 deps_freebsd() {
@@ -518,36 +701,38 @@ deps_freebsd() {
         labwc waybar foot fuzzel swaybg fzf chafa ImageMagick7 psmisc fontconfig libnotify \
         python3 pipewire wireplumber alsa-utils grim slurp xdg-desktop-portal \
         xdg-desktop-portal-wlr dbus htop cava fastfetch git curl ca_root_nss rust cargo \
-        gmake pkgconf networkmgr polkit libxml2 brightnessctl seatd
+        gmake pkgconf networkmgr polkit libxml2 brightnessctl wlr-randr seatd
 }
 
 deps_openbsd() {
     pkg_install_many \
         labwc waybar foot fuzzel swaybg fzf chafa ImageMagick psmisc fontconfig libnotify \
         python%3.12 py3-pip dbus htop cava fastfetch git curl rust cargo polkit libxml2 \
-        brightnessctl
+        brightnessctl wlr-randr
 }
 
 deps_netbsd() {
     pkg_install_many \
         labwc waybar foot fuzzel swaybg fzf chafa ImageMagick psmisc fontconfig libnotify \
         python312 py312-pip dbus htop cava fastfetch git curl mozilla-rootcerts rust cargo \
-        gcc networkmanager polkit libxml2 brightnessctl
+        gcc networkmanager polkit libxml2 brightnessctl wlr-randr
 }
 
 install_deps() {
     [ "$want_deps" = yes ] || return 0
     log "Instalando dependencias / installing dependencies ($distro)..."
     if [ "$distro" = nixos ]; then
-        warn 'NixOS: instala los paquetes desde configuration.nix (ver readme.md).' \
-             'NixOS: install packages from configuration.nix (see readme.md).'
+        warn 'NixOS: instala los paquetes desde configuration.nix (ver README).' \
+             'NixOS: install packages from configuration.nix (see README).'
     else
+        enable_alpine_community || :
         pkg_sync || warn 'No se pudo sincronizar el gestor de paquetes.' \
                           'Could not sync the package manager.'
         case "$distro" in
             arch|artix) deps_arch ;;
             alpine|chimera) deps_alpine ;;
             debian) deps_debian ;;
+            fedora) deps_fedora ;;
             void) deps_void ;;
             opensuse) deps_suse ;;
             gentoo) deps_gentoo ;;
@@ -566,14 +751,14 @@ install_deps() {
 
 # ---------- pywal, pfetch y fuentes ----------
 have_wal() {
-    command -v wal >/dev/null 2>&1 || [ -x "$HOME/.local/bin/wal" ]
+    command -v wal >/dev/null 2>&1 || [ -x "$bin_dir/wal" ]
 }
 
 wal_run() {
     if command -v wal >/dev/null 2>&1; then
         wal "$@"
-    elif [ -x "$HOME/.local/bin/wal" ]; then
-        "$HOME/.local/bin/wal" "$@"
+    elif [ -x "$bin_dir/wal" ]; then
+        "$bin_dir/wal" "$@"
     else
         return 127
     fi
@@ -587,13 +772,17 @@ install_pywal_fallback() {
     log 'Instalando pywal con pip / installing pywal with pip...'
     python3 -m pip install --user --break-system-packages pywal >/dev/null 2>&1 ||
         python3 -m pip install --user pywal >/dev/null 2>&1 ||
+        python3 -m pip install --user --break-system-packages pywal16 >/dev/null 2>&1 ||
         warn 'No se pudo instalar pywal con pip.' 'Could not install pywal with pip.'
+    PATH="$bin_dir:$PATH"; export PATH
 }
 
 install_pfetch_fallback() {
     command -v pfetch >/dev/null 2>&1 && return 0
+    command -v fastfetch >/dev/null 2>&1 && return 0
     [ "$want_deps" = yes ] || return 0
     command -v curl >/dev/null 2>&1 || return 0
+    [ "${offline:-no}" = no ] || return 0
     _tmp=$(mktemp)
     if curl -fL --retry 3 --retry-delay 2 --connect-timeout 15 \
         "https://raw.githubusercontent.com/dylanaraps/pfetch/master/pfetch" -o "$_tmp" &&
@@ -608,13 +797,13 @@ install_pfetch_fallback() {
 install_fonts() {
     [ "$want_deps" = yes ] || return 0
     command -v fc-list >/dev/null 2>&1 || return 0
-    _dir="$HOME/.local/share/fonts"
+    _dir="$data_dir/fonts"
     mkdir -p "$_dir"
     have_font() { fc-list : family 2>/dev/null | grep -qi "$1"; }
     dl() {
         _url=$1; _out=$2
         [ -s "$_dir/$_out" ] && return 0
-        [ "$offline" = yes ] && return 1
+        [ "${offline:-no}" = yes ] && return 1
         if curl -fL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 180 \
             "$_url" -o "$_dir/$_out.part"; then
             mv "$_dir/$_out.part" "$_dir/$_out"
@@ -624,19 +813,15 @@ install_fonts() {
         warn "No se pudo descargar / could not download: $_out"
         return 1
     }
-    # Solo las dos familias del diseño / only the two design families.
     if ! have_font 'Xanh Mono'; then
-        if dl 'https://github.com/google/fonts/raw/main/ofl/xanhmono/XanhMono-Italic.ttf' 'XanhMono-Italic.ttf'; then
+        dl 'https://github.com/google/fonts/raw/main/ofl/xanhmono/XanhMono-Italic.ttf' 'XanhMono-Italic.ttf' &&
             fonts_changed=yes
-        fi
     fi
     if ! have_font 'EB Garamond'; then
-        if dl 'https://github.com/google/fonts/raw/main/ofl/ebgaramond/EBGaramond%5Bwght%5D.ttf' 'EBGaramond-Variable.ttf'; then
+        dl 'https://github.com/google/fonts/raw/main/ofl/ebgaramond/EBGaramond%5Bwght%5D.ttf' 'EBGaramond-Variable.ttf' &&
             fonts_changed=yes
-        fi
-        if dl 'https://github.com/google/fonts/raw/main/ofl/ebgaramond/EBGaramond-Italic%5Bwght%5D.ttf' 'EBGaramond-Italic-Variable.ttf'; then
+        dl 'https://github.com/google/fonts/raw/main/ofl/ebgaramond/EBGaramond-Italic%5Bwght%5D.ttf' 'EBGaramond-Italic-Variable.ttf' &&
             fonts_changed=yes
-        fi
     fi
 }
 
@@ -878,27 +1063,27 @@ setup_brightness() {
 # ---------- PATH persistente ----------
 ensure_path() {
     case ":$PATH:" in
-        *":$HOME/.local/bin:"*) ;;
-        *) PATH="$HOME/.local/bin:$PATH"; export PATH ;;
+        *":$bin_dir:"*) ;;
+        *) PATH="$bin_dir:$PATH"; export PATH ;;
     esac
     [ "${dry:-no}" = no ] || return 0
-    _envdir="$HOME/.config/environment.d"
+    _envdir="$config_dir/environment.d"
     mkdir -p "$_envdir"
     _envf="$_envdir/90-poemwc.conf"
     if ! grep -q 'poemwc' "$_envf" 2>/dev/null; then
-        printf 'PATH=%s/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n' \
-            "$HOME" > "$_envf"
+        printf 'PATH=%s:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n' \
+            "$bin_dir" > "$_envf"
     fi
-    _prof="$HOME/.profile"
+    _prof="$home/.profile"
     if ! grep -q 'poemwc PATH' "$_prof" 2>/dev/null; then
-        printf '\n# poemwc PATH\ncase ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH="$HOME/.local/bin:$PATH";; esac\nexport PATH\n' \
-            >> "$_prof"
+        printf '\n# poemwc PATH\ncase ":$PATH:" in *":%s:"*) ;; *) PATH="%s:$PATH";; esac\nexport PATH\n' \
+            "$bin_dir" "$bin_dir" >> "$_prof"
     fi
 }
 
 # ---------- pywal inicial y colores ----------
 find_wallpaper() {
-    _dir="$HOME/Pictures/Wallpapers"
+    _dir="$home/Pictures/Wallpapers"
     mkdir -p "$_dir"
     for _f in "$_dir"/*.png "$_dir"/*.jpg "$_dir"/*.jpeg "$_dir"/*.webp; do
         [ -f "$_f" ] && { printf '%s\n' "$_f"; return 0; }
@@ -907,7 +1092,7 @@ find_wallpaper() {
 }
 
 make_default_wallpaper() {
-    _dir="$HOME/Pictures/Wallpapers"
+    _dir="$home/Pictures/Wallpapers"
     _out="$_dir/wallhaven-21j38m_1366x768.png"
     mkdir -p "$_dir"
     [ -f "$_out" ] && { printf '%s\n' "$_out"; return 0; }
@@ -922,54 +1107,42 @@ make_default_wallpaper() {
 }
 
 init_pywal() {
-    mkdir -p "$HOME/.cache/wal"
-    if [ ! -s "$HOME/.cache/wal/poem-wallpaper" ]; then
+    mkdir -p "$cache_dir/wal"
+    if [ ! -s "$cache_dir/wal/poem-wallpaper" ]; then
         _wall=$(find_wallpaper || make_default_wallpaper || :)
-        [ -n "$_wall" ] && printf '%s\n' "$_wall" > "$HOME/.cache/wal/poem-wallpaper"
+        [ -n "$_wall" ] && printf '%s\n' "$_wall" > "$cache_dir/wal/poem-wallpaper"
     fi
-    [ -s "$HOME/.cache/wal/colors-waybar.css" ] && return 0
+    [ -s "$cache_dir/wal/colors-waybar.css" ] && return 0
     have_wal || { warn 'pywal no disponible: se usan colores de respaldo.' 'pywal unavailable: using fallback colors.'; return 0; }
     _wall=$(find_wallpaper || make_default_wallpaper || :)
     [ -n "$_wall" ] || { warn 'Sin wallpaper para inicializar pywal.' 'No wallpaper to initialize pywal.'; return 0; }
     log "Inicializando pywal con / with: $_wall"
     if wal_run -n -q -t -i "$_wall"; then
-        [ -f "$HOME/.cache/wal/wal" ] || printf '%s\n' "$_wall" > "$HOME/.cache/wal/wal"
+        [ -f "$cache_dir/wal/wal" ] || printf '%s\n' "$_wall" > "$cache_dir/wal/wal"
     else
         warn 'pywal falló; se usan colores de respaldo.' 'pywal failed; using fallback colors.'
     fi
 }
 
 apply_pywal() {
-    _cache="$HOME/.cache/wal"
-    mkdir -p "$_cache" "$HOME/.local/share/themes/sin-bordes/openbox-3"
+    _cache="$cache_dir/wal"
+    mkdir -p "$_cache" "$data_dir/themes/sin-bordes/openbox-3"
     if [ ! -s "$_cache/colors-foot.ini" ]; then
         printf '[colors]\nbackground=141417\nforeground=e6e6eb\n' > "$_cache/colors-foot.ini"
     fi
-    if [ ! -s "$_cache/labwc-themerc" ] && [ -f "$HOME/.config/labwc/themerc" ]; then
-        cp "$HOME/.config/labwc/themerc" "$_cache/labwc-themerc"
+    if [ ! -s "$_cache/labwc-themerc" ] && [ -f "$config_dir/labwc/themerc" ]; then
+        cp "$config_dir/labwc/themerc" "$_cache/labwc-themerc"
     fi
-    _f="$HOME/.config/fuzzel/fuzzel.ini"
+    _f="$config_dir/fuzzel/fuzzel.ini"
     if [ -s "$_cache/colors-fuzzel.ini" ] && grep -q '^\[colors\]' "$_cache/colors-fuzzel.ini" && [ -f "$_f" ]; then
         _tmp=$(mktemp "$_f.XXXXXX")
         awk '/^\[colors\]/{exit} {print}' "$_f" > "$_tmp"
         sed -n '/^\[colors\]/,$p' "$_cache/colors-fuzzel.ini" >> "$_tmp"
         mv -f "$_tmp" "$_f"
     fi
-    if [ -s "$_cache/labwc-themerc" ]; then
-        _tmp=$(mktemp "$_cache/.labwc-themerc.XXXXXX")
-        awk '/^border.width:|^window\.(active|inactive)\.border\.color:|^window.border.width:/ {next} {print}' \
-            "$_cache/labwc-themerc" > "$_tmp"
-        _color=$(awk -F= '/^border=[0-9a-fA-F]+$/ && length($2)==8 { print "#" substr($2,1,6); exit }' \
-            "$_cache/colors-fuzzel.ini" 2>/dev/null || :)
-        [ -n "$_color" ] || _color='#515151'
-        printf '\nborder.width: 2\nwindow.active.border.color: %s\nwindow.inactive.border.color: %s\n' \
-            "$_color" "$_color" >> "$_tmp"
-        mv -f "$_tmp" "$_cache/labwc-themerc"
-    fi
-    ln -sf ../../../../../.cache/wal/labwc-themerc \
-        "$HOME/.local/share/themes/sin-bordes/openbox-3/themerc"
-    [ ! -x "$HOME/.local/bin/wal-waybar" ] || "$HOME/.local/bin/wal-waybar" --no-reload || :
-    [ ! -x "$HOME/.local/bin/fuente-aplicar" ] || "$HOME/.local/bin/fuente-aplicar" --no-reload || :
+    ln -sfn "$_cache/labwc-themerc" "$data_dir/themes/sin-bordes/openbox-3/themerc"
+    [ ! -x "$bin_dir/wal-waybar" ] || "$bin_dir/wal-waybar" --no-reload || :
+    [ ! -x "$bin_dir/fuente-aplicar" ] || "$bin_dir/fuente-aplicar" --no-reload || :
 }
 
 # ---------- Resumen ----------
@@ -977,19 +1150,20 @@ summary() {
     printf '\n'
     log 'Resumen / summary'
     printf '  Distro: %s   pm=%s   init=%s\n' "$distro" "$pm" "$init"
-    printf '  Dotfiles: %s\n' "$HOME"
+    printf '  Usuario: %s   HOME: %s\n' "$(id -un)" "$home"
+    printf '  Dotfiles: %s\n' "$config_dir"
     [ -z "$dotbackup" ] || printf '  Backup previo / previous backup: %s\n' "$dotbackup"
     printf '  Backups reversibles / reversible backups: %s\n' "$state"
     printf '\n  Binarios clave / key binaries:\n'
     for _c in labwc waybar foot fuzzel swaybg nmtui nmcli bluetoothctl brightnessctl \
-        fzf chafa grim slurp wal htop cava pfetch notify-send; do
+        fzf chafa grim slurp wal htop cava pfetch notify-send dbus-launch wlr-randr poem; do
         if command -v "$_c" >/dev/null 2>&1; then
             printf '   [x] %s\n' "$_c"
         else
             printf '   [ ] %s\n' "$_c"
         fi
     done
-    if [ -x "$HOME/.local/bin/labwc-infinite" ]; then
+    if [ -x "$bin_dir/labwc-infinite" ]; then
         printf '   [x] labwc-infinite\n'
     else
         printf '   [ ] labwc-infinite\n'
@@ -1017,7 +1191,9 @@ summary() {
         done
     fi
     printf '\n  Entra al entorno con / enter the session with: labwc\n'
-    printf '  Atajos / shortcuts: Super+H home, Super+Shift+V reset/tile, Super+N red, Super+Shift+N Bluetooth\n\n'
+    printf '  Atajos / shortcuts: Super+H home, Super+Shift+H zoom 1.0, Super+Shift+V reset/tile,\n'
+    printf '                     Super+rueda zoom, Super+N red, Super+Shift+N Bluetooth,\n'
+    printf '                     Super+V centro, Super+Shift+B fuente, Super+B barra.\n\n'
 }
 
 # =====================================================================
@@ -1030,16 +1206,16 @@ do_restore() {
     [ -f "$_backup/manifest" ] || die "Backup no encontrado / not found: $_id"
     while IFS= read -r _rel; do
         case "$_rel" in
-            .config/*|.local/bin/*|.local/share/themes/*|.cache/wal/*) ;;
+            .config/*|.local/bin/*|.local/share/*|share/*|share) ;;
             *) die "Ruta no permitida / not allowed: $_rel" ;;
         esac
         case "/$_rel/" in */../*) die "Travesía de directorio / path traversal: $_rel" ;; esac
         if [ -f "$_backup/files/$_rel" ] || [ -L "$_backup/files/$_rel" ]; then
-            mkdir -p "$HOME/${_rel%/*}"
-            rm -f "$HOME/$_rel"
-            cp -pP "$_backup/files/$_rel" "$HOME/$_rel"
+            mkdir -p "$home/${_rel%/*}"
+            rm -f "$home/$_rel"
+            cp -pP "$_backup/files/$_rel" "$home/$_rel"
         else
-            rm -f "$HOME/$_rel"
+            rm -f "$home/$_rel"
         fi
     done < "$_backup/manifest"
     log 'Restaurado. Cierra sesión y vuelve a entrar.' \
@@ -1065,45 +1241,16 @@ do_restore_net() {
          'Network restored. Use Super+N to open the network menu.'
 }
 
-# =====================================================================
-# Argumentos / arguments
-# =====================================================================
-mode=full
-infinite=yes
-want_deps=yes
-want_system=yes
-force_net=no
-dry=no
-check=no
-
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        --restore)
-            [ "$#" -ge 2 ] || die 'Uso: sh install.sh --restore ID' 'Usage: sh install.sh --restore ID'
-            do_restore "$2"; exit $? ;;
-        --restore-net)
-            [ "$#" -ge 2 ] || die 'Uso: sh install.sh --restore-net ID' 'Usage: sh install.sh --restore-net ID'
-            do_restore_net "$2"; exit $? ;;
-        --full) mode=full ;;
-        --no-deps) want_deps=no ;;
-        --no-system) want_system=no ;;
-        --enable-network) force_net=yes ;;
-        --with-infinite) infinite=yes; mode=dotfiles ;;
-        --without-infinite) infinite=no; mode=dotfiles ;;
-        --dry-run) dry=yes ;;
-        --check) check=yes ;;
-        -h|--help) usage; exit 0 ;;
-        *) die "Opción desconocida / unknown option: $1" "Opción desconocida / unknown option: $1" ;;
-    esac
-    shift
-done
-
-[ "$mode" = full ] || { want_deps=no; want_system=no; }
-
-detect_distro
-detect_pm
-detect_init
 preflight
+
+if [ -n "$restore_id" ]; then
+    do_restore "$restore_id"
+    exit $?
+fi
+if [ -n "$restore_net_id" ]; then
+    do_restore_net "$restore_net_id"
+    exit $?
+fi
 
 if [ "$check" = yes ]; then
     run_checks
@@ -1115,7 +1262,7 @@ if [ "$dry" = yes ]; then
     exit 0
 fi
 
-log "Distro: $distro   pm=$pm   init=$init"
+log "Distro: $distro   pm=$pm   init=$init   user=$(id -un)   home=$home"
 
 # =====================================================================
 # Fase de sistema / system phase
@@ -1137,35 +1284,47 @@ fi
 # =====================================================================
 # Stage temporal / staging
 # =====================================================================
-stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
-trap 'exit 1' HUP INT TERM
+stage=$(mktemp -d "${TMPDIR:-/tmp}/poemwc-stage.XXXXXX")
+trap 'rm -rf "$stage"' EXIT HUP INT TERM
 
 cp -R "$root/.config" "$root/.local" "$stage/"
+mkdir -p "$stage/.local/bin" "$stage/.config/labwc" "$stage/.config/waybar"
+if [ -f "$root/share/poemwc/poem.txt" ]; then
+    mkdir -p "$stage/.local/share/poemwc"
+    cp "$root/share/poemwc/poem.txt" "$stage/.local/share/poemwc/poem.txt"
+fi
 
 # Infinite Desktop
 if [ "$infinite" = yes ]; then
     cargo_bin="${CARGO:-cargo}"
-    build_target="${CARGO_TARGET_DIR:-$HOME/.cache/poemwc/cargo-target}"
-    build_log="$HOME/.cache/poemwc/build.log"
+    build_target="${CARGO_TARGET_DIR:-$cache_dir/poemwc/cargo-target}"
+    build_log="$cache_dir/poemwc/build.log"
     mkdir -p "$build_target" "$(dirname "$build_log")"
     log 'Compilando labwc-infinite / building labwc-infinite...'
     if ( cd "$root/labwc-infinite" &&
          CARGO_TARGET_DIR="$build_target" "$cargo_bin" build --release --locked ) \
          >"$build_log" 2>&1; then
         cp "$build_target/release/labwc-infinite" "$stage/.local/bin/labwc-infinite"
+        chmod 755 "$stage/.local/bin/labwc-infinite"
         bin="sh -c 'exec \"\$HOME/.local/bin/labwc-infinite\" \"\$@\"' poemwc"
         if "$stage/.local/bin/labwc-infinite" print-keybinds --bin "$bin" > "$stage/kb" &&
            "$stage/.local/bin/labwc-infinite" print-mouse --fragment --bin "$bin" > "$stage/ms"; then
             _rc="$stage/.config/labwc/rc.xml"
+            # Elimina una inyección previa antes de generar la nueva.
+            awk '
+              /BEGIN labwc-infinite/ {skip=1; next}
+              /END labwc-infinite/ {skip=0; next}
+              !skip {print}
+            ' "$_rc" > "$stage/rc.clean" && mv "$stage/rc.clean" "$_rc"
             awk -v kb="$stage/kb" -v ms="$stage/ms" '
               /<\/keyboard>/ {while ((getline line < kb)>0) print line; close(kb)}
               /<\/mouse>/ {while ((getline line < ms)>0) print line; close(ms)}
               {print}' "$_rc" > "$stage/rc.xml"
             mv "$stage/rc.xml" "$_rc"
-            mkdir -p "$stage/.config/labwc-infinite"
-            [ -e "$HOME/.config/labwc-infinite/config" ] ||
+            if [ ! -e "$home/.config/labwc-infinite/config" ]; then
+                mkdir -p "$stage/.config/labwc-infinite"
                 "$stage/.local/bin/labwc-infinite" print-config > "$stage/.config/labwc-infinite/config"
+            fi
         else
             warn 'labwc-infinite no pudo generar atajos; se omite.' \
                  'labwc-infinite could not generate keybinds; skipping.'
@@ -1180,56 +1339,59 @@ if [ "$infinite" = yes ]; then
         infinite=no
     fi
 fi
+rm -f "$stage/kb" "$stage/ms"
 
 if [ "$infinite" != yes ]; then
     sed '/^# BEGIN labwc-infinite$/,/^# END labwc-infinite$/d' \
         "$stage/.config/labwc/autostart" > "$stage/autostart"
     mv "$stage/autostart" "$stage/.config/labwc/autostart"
-    chmod 755 "$stage/.config/labwc/autostart"
 fi
+chmod 755 "$stage/.config/labwc/autostart"
 
 # Validar XML / validate XML
 if command -v xmllint >/dev/null 2>&1; then
-    xmllint --noout "$stage/.config/labwc/rc.xml" "$stage/.config/labwc/menu.xml" ||
-        die 'XML inválido en labwc.' 'Invalid XML in labwc.'
+    for _x in "$stage/.config/labwc/rc.xml" "$stage/.config/labwc/menu.xml" "$stage"/.config/labwc/conf.d/*.xml; do
+        [ -f "$_x" ] || continue
+        xmllint --noout "$_x" || die "XML inválido / invalid XML: $_x"
+    done
 fi
 
 # Temas y cachés / themes and caches
 mkdir -p "$stage/.cache/wal" "$stage/.local/share/themes/sin-bordes/openbox-3"
-[ -s "$HOME/.cache/wal/colors-foot.ini" ] ||
+[ -s "$cache_dir/wal/colors-foot.ini" ] ||
     printf '[colors]\nbackground=141417\nforeground=e6e6eb\n' > "$stage/.cache/wal/colors-foot.ini"
 
-if [ -s "$HOME/.cache/wal/labwc-themerc" ]; then
-    awk '/^border.width:|^window\.(active|inactive)\.border\.color:|^window.border.width:/ {next} {print}' \
-        "$HOME/.cache/wal/labwc-themerc" > "$stage/.cache/wal/labwc-themerc"
-    _color=$(awk -F= '/^border=[0-9a-fA-F]+$/ && length($2)==8 { print "#" substr($2,1,6); exit }' \
-        "$HOME/.cache/wal/colors-fuzzel.ini" 2>/dev/null || :)
-    [ -n "$_color" ] || _color='#515151'
-    printf '\nborder.width: 2\nwindow.active.border.color: %s\nwindow.inactive.border.color: %s\n' \
-        "$_color" "$_color" >> "$stage/.cache/wal/labwc-themerc"
+if [ -s "$cache_dir/wal/labwc-themerc" ]; then
+    cp "$cache_dir/wal/labwc-themerc" "$stage/.cache/wal/labwc-themerc"
 else
     cp "$stage/.config/labwc/themerc" "$stage/.cache/wal/labwc-themerc"
 fi
-ln -sf ../../../../../.cache/wal/labwc-themerc \
-    "$stage/.local/share/themes/sin-bordes/openbox-3/themerc"
+ln -sfn "$cache_dir/wal/labwc-themerc" "$stage/.local/share/themes/sin-bordes/openbox-3/themerc"
 
 _f="$stage/.config/fuzzel/fuzzel.ini"
-if [ -s "$HOME/.cache/wal/colors-fuzzel.ini" ] && grep -q '^\[colors\]' "$HOME/.cache/wal/colors-fuzzel.ini"; then
+if [ -s "$cache_dir/wal/colors-fuzzel.ini" ] && grep -q '^\[colors\]' "$cache_dir/wal/colors-fuzzel.ini"; then
     awk '/^\[colors\]/{exit} {print}' "$_f" > "$stage/fuzzel"
-    sed -n '/^\[colors\]/,$p' "$HOME/.cache/wal/colors-fuzzel.ini" >> "$stage/fuzzel"
+    sed -n '/^\[colors\]/,$p' "$cache_dir/wal/colors-fuzzel.ini" >> "$stage/fuzzel"
     mv "$stage/fuzzel" "$_f"
 fi
+
+# Estado inicial de la barra/fuente sin pisar el del usuario.
+mkdir -p "$stage/.config/waybar"
+[ -e "$home/.config/waybar/estado" ] ||
+    printf '%s\n' larga > "$stage/.config/waybar/estado"
+[ -e "$home/.config/waybar/fuente-estado" ] ||
+    printf '%s\n' xanh > "$stage/.config/waybar/fuente-estado"
 
 # =====================================================================
 # Backup reversible / reversible backup
 # =====================================================================
-mkdir -p "$state"
+mkdir -p "$state"; chmod 700 "$state"
 backup=$(mktemp -d "$state/$(date +%Y%m%d-%H%M%S).XXXXXX")
-(cd "$stage" && find .config .local .cache \( -type f -o -type l \) -print | LC_ALL=C sort) \
+(cd "$stage" && find .config .local \( -type f -o -type l \) -print 2>/dev/null | LC_ALL=C sort) \
     > "$backup/manifest"
 
 while IFS= read -r rel; do
-    target="$HOME/$rel"
+    target="$home/$rel"
     if [ -f "$target" ] || [ -L "$target" ]; then
         mkdir -p "$backup/files/${rel%/*}"
         cp -pP "$target" "$backup/files/$rel"
@@ -1241,23 +1403,23 @@ done < "$backup/manifest"
 
 log "Backup ID: ${backup##*/}"
 
-dotbackup="$HOME/.dotfiles-backup-$(date +%Y%m%d-%H%M%S)"
+dotbackup="$home/.dotfiles-backup-$(date +%Y%m%d-%H%M%S)"
 [ ! -e "$dotbackup" ] || dotbackup="$dotbackup-$$"
 mkdir -p "$dotbackup"
 for rel in .config/cava .config/fontconfig .config/foot .config/fuzzel .config/labwc \
     .config/labwc-infinite .config/wal .config/waybar .config/xdg-desktop-portal \
-    .local/bin .cache/wal; do
-    [ -e "$HOME/$rel" ] || continue
+    .local/bin .local/share/themes .local/share/poemwc .cache/wal; do
+    [ -e "$home/$rel" ] || continue
     mkdir -p "$dotbackup/$(dirname "$rel")"
-    cp -a "$HOME/$rel" "$dotbackup/$rel" 2>/dev/null ||
-        cp -R "$HOME/$rel" "$dotbackup/$rel" 2>/dev/null ||
+    cp -a "$home/$rel" "$dotbackup/$rel" 2>/dev/null ||
+        cp -R "$home/$rel" "$dotbackup/$rel" 2>/dev/null ||
         warn "No se pudo respaldar / could not back up: $rel"
 done
 log "Respaldo previo / previous config: $dotbackup"
 
 # Instalar archivos (mv atómico) / install files (atomic mv)
 while IFS= read -r rel; do
-    target="$HOME/$rel"
+    target="$home/$rel"
     mkdir -p "${target%/*}"
     tmp=$(mktemp -d "${target%/*}/.poemwc.XXXXXX")
     cp -pP "$stage/$rel" "$tmp/new"
@@ -1265,23 +1427,27 @@ while IFS= read -r rel; do
     rmdir "$tmp"
 done < "$backup/manifest"
 
-chmod +x "$HOME/.local/bin"/* 2>/dev/null || :
+# Permisos explícitos / explicit permissions
+chmod 755 "$bin_dir" 2>/dev/null || :
+find "$bin_dir" -maxdepth 1 -type f -exec chmod 755 {} + 2>/dev/null || :
+find "$config_dir/labwc" -maxdepth 2 -type f -name '*.sh' -exec chmod 755 {} + 2>/dev/null || :
+chmod 644 "$data_dir/poemwc/poem.txt" 2>/dev/null || :
 ensure_path
 
 # Inicializar pywal y aplicar colores/fuentes
 init_pywal
 apply_pywal
 
-mkdir -p "$HOME/Pictures/Wallpapers"
+mkdir -p "$home/Pictures/Wallpapers"
 if command -v fc-cache >/dev/null 2>&1; then
-    if [ "$fonts_changed" = yes ] || [ -d "$HOME/.local/share/fonts" ]; then
+    if [ "${fonts_changed:-no}" = yes ] || [ -d "$data_dir/fonts" ]; then
         fc-cache -f >/dev/null 2>&1 || warn 'fc-cache falló.' 'fc-cache failed.'
     fi
 fi
 
 # Recargar Waybar sin reiniciar (evita mover ventanas flotantes)
-if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -x "$HOME/.local/bin/bar-reload" ]; then
-    "$HOME/.local/bin/bar-reload" >/dev/null 2>&1 || :
+if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -x "$bin_dir/bar-reload" ]; then
+    "$bin_dir/bar-reload" >/dev/null 2>&1 || :
 fi
 
 # Sistema al final / system at the end
@@ -1290,6 +1456,21 @@ if [ "$want_system" = yes ]; then
     setup_brightness
     setup_bluetooth
     setup_network
+fi
+
+# Aviso claro si falta algo esencial / clear warning if something essential is missing
+_missing=
+for _c in labwc waybar foot fuzzel swaybg; do
+    command -v "$_c" >/dev/null 2>&1 || _missing="$_missing $_c"
+done
+if [ -n "$_missing" ]; then
+    warn "Faltan binarios esenciales:$_missing"
+    case "$pm" in
+        apk) warn 'Alpine: habilita community con: doas apk update && doas apk add labwc waybar foot fuzzel swaybg' \
+                       'Alpine: enable community with: doas apk update && doas apk add labwc waybar foot fuzzel swaybg' ;;
+        *) warn 'Revisa el gestor de paquetes o ejecuta install.sh sin --no-deps.' \
+                'Check your package manager or run install.sh without --no-deps.' ;;
+    esac
 fi
 
 summary

@@ -1,21 +1,27 @@
+# Poemwc — themerc generado por pywal (bordes sin redondear, 2 px).
 border.width: 2
 padding.width: 4
 window.handle.width: 4
 osd.border.width: 1
 
-# Borde del menú más grueso y combinado con el fondo
-menu.border.width: 3
-menu.border.color: {color2}
-
+window.*.title.bg: Solid
 window.active.title.bg.color: {color0}
-window.active.label.text.color: {color7}
 window.inactive.title.bg.color: {color0}
+window.active.label.text.color: {color7}
 window.inactive.label.text.color: {color8}
-
-menu.items.bg.color: {color0}
-menu.items.text.color: {color7}
-menu.items.active.bg.color: {color2}
-menu.items.active.text.color: {color0}
+window.active.title.separator.color: {color4}
+window.inactive.title.separator.color: {color4}
+window.active.button.unpressed.image.color: {color7}
+window.inactive.button.unpressed.image.color: {color8}
 
 window.active.border.color: {color4}
 window.inactive.border.color: {color4}
+
+menu.border.width: 2
+menu.border.color: {color4}
+menu.items.bg.color: {color0}
+menu.items.text.color: {color7}
+menu.items.active.bg.color: {color4}
+menu.items.active.text.color: {color0}
+menu.separator.width: 1
+menu.separator.color: {color4}
