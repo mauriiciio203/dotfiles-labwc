@@ -96,6 +96,9 @@ Los binarios se instalan en `~/.local/bin`; la configuración respeta
   desplazamiento para mantener fijo el punto bajo el cursor.
 - `tema-aplicar` usa `SIGHUP` sobre labwc: recarga colores sin recolocar
   ventanas flotantes. Waybar se recarga con `SIGUSR2` por el mismo motivo.
+- labwc 0.20 solo dibuja un borde SSD por ventana: Poemwc usa 2 px más el
+  separador del título; la doble línea concéntrica se aplica en Waybar. Fuzzel
+  también admite un único borde.
 - `poem-exec` crea un bus D-Bus privado si la sesión no lo trae; así Waybar
   arranca también desde un TTY o un gestor de sesión mínimo.
 - Los respaldos y la restauración son locales y verificables antes de aplicar.
