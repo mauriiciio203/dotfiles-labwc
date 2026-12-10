@@ -23,13 +23,7 @@ Debian/Ubuntu, Fedora, Void, openSUSE y sistemas BSD, con un único instalador.
 
 ## Instalación
 
-Desde el repositorio:
-
 ```
-
-Desde `curl` (el script se descarga y se autoejecuta):
-
-```sh
 curl -fsSL https://raw.githubusercontent.com/mauriiciio203/dotfiles-labwc/main/install.sh | sh
 ```
 
