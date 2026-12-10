@@ -18,5 +18,9 @@ fi
     fi
 }
 [ "${1:-}" != --no-reload ] || exit 0
-exec "$HOME/.local/bin/bar-reload"
+if [ "${1:-}" = --no-exec ]; then
+    "$HOME/.local/bin/bar-reload"
+else
+    exec "$HOME/.local/bin/bar-reload"
+fi
 

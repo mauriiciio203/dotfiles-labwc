@@ -5,6 +5,27 @@ cache="$HOME/.cache/wal"
 dir="$HOME/Pictures/Wallpapers"
 apply() { "$bin/poem-process" swaybg -i "$1" -m fill; }
 
+# Obtiene el offset actual del lienzo infinito (formato: [xN yM])
+get_canvas_offset() {
+    [ -x "$bin/labwc-infinite" ] || return 1
+    "$bin/labwc-infinite" ctl coords 2>/dev/null | sed -n 's/^\[x\([-0-9]*\) y\([-0-9]*\)\].*/\1 \2/p'
+}
+
+# Restaura el offset del lienzo infinito desplazando la diferencia
+restore_canvas_offset() {
+    target_x=$1
+    target_y=$2
+    [ -x "$bin/labwc-infinite" ] || return 0
+    current=$(get_canvas_offset) || return 0
+    [ -n "$current" ] || return 0
+    cur_x=${current%% *}
+    cur_y=${current##* }
+    dx=$((target_x - cur_x))
+    dy=$((target_y - cur_y))
+    [ "$dx" -eq 0 ] && [ "$dy" -eq 0 ] && return 0
+    "$bin/labwc-infinite" ctl pan "$dx" "$dy" >/dev/null 2>&1 || :
+}
+
 # Al iniciar sesión solo se restaura el fondo. No se ejecuta pywal ni se
 # recarga labwc: así ninguna ventana flotante cambia de posición.
 if [ "${1:-}" = --restore ]; then
@@ -33,6 +54,9 @@ prev=
 [ "$image" != "$prev" ] || exit 0
 printf '%s\n' "$image" > "$cache/poem-wallpaper"
 
+# Guardar offset del lienzo antes de cambiar el fondo (evita desplazamiento de ventanas)
+canvas_offset=$(get_canvas_offset) || canvas_offset=""
+
 # El fondo se aplica primero: cambio inmediato y sin tocar labwc/Waybar.
 apply "$image"
 
@@ -53,6 +77,9 @@ if command -v wal >/dev/null 2>&1; then
 fi
 
 # wal-waybar actualiza Waybar y tema-aplicar recarga los bordes de labwc con
-# SIGHUP (equivalente seguro a --reconfigure: no recoloca ventanas flotantes).
-exec "$bin/wal-waybar"
+# SIGHUP. Restauramos el offset del lienzo después para evitar que las ventanas
+# cambien de posición en el lienzo infinito.
+"$bin/wal-waybar" --no-exec
+[ -n "$canvas_offset" ] && restore_canvas_offset ${canvas_offset}
+exit 0
 

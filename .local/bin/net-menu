@@ -79,24 +79,32 @@ status_text() {
     if has ip; then ip -br addr 2>/dev/null; ip route 2>/dev/null; else ifconfig -a 2>/dev/null; netstat -rn 2>/dev/null; fi
 }
 
-wifi_connect() {
+wifi_scan_and_connect() {
     nm_ensure || return 1
     has nmcli || { notify "Red" "nmcli no está instalado."; return 1; }
-    list=$(nmcli -t -f SSID device wifi list 2>/dev/null | sed '/^$/d;/^--$/d' | awk '!seen[$0]++' | sort)
+    nmcli device wifi rescan 2>/dev/null || :
+    sleep 1
+    list=$(nmcli -t -f SSID,SECURITY,SIGNAL device wifi list 2>/dev/null | sed '/^$/d;/^--$/d' | awk -F: '!seen[$1]++ {print $1 " (" $2 ") [" $3 "%]"}' | sort)
     [ -n "$list" ] || { notify "Wi-Fi" "No se detectaron redes. Activa el Wi-Fi o acerca el equipo al router."; return 1; }
     if has fuzzel; then
-        ssid=$(printf '%s\n' "$list" | fuzzel --dmenu --prompt "Wi-Fi > " --lines 12)
+        ssid_line=$(printf '%s\n' "$list" | fuzzel --dmenu --prompt "Wi-Fi > " --lines 15)
     elif has fzf; then
-        ssid=$(printf '%s\n' "$list" | fzf --prompt "Wi-Fi > ")
+        ssid_line=$(printf '%s\n' "$list" | fzf --prompt "Wi-Fi > ")
     else
         notify "Wi-Fi" "Instala fuzzel o fzf para elegir la red."
         return 1
     fi
-    [ -n "${ssid:-}" ] || return 0
-    # --ask pide la contraseña en la terminal y no la guarda en el historial.
-    SSID="$ssid"
-    export SSID
-    terminal 'nmcli --ask device wifi connect "$SSID"'
+    [ -n "${ssid_line:-}" ] || return 0
+    ssid=$(printf '%s\n' "$ssid_line" | sed 's/ (.*//')
+    security=$(printf '%s\n' "$ssid_line" | sed -n 's/.* (\(.*\)) \[.*/\1/p')
+    [ -n "${security:-}" ] || security=""
+    if has fuzzel && printf '%s' "$security" | grep -qi -E 'wpa|wep|psk|8021x'; then
+        pass=$(fuzzel --dmenu --prompt "Contraseña para $ssid > " --password='*' --lines 0)
+        [ -n "${pass:-}" ] || return 0
+        terminal "nmcli device wifi connect \"$ssid\" password \"$pass\""
+    else
+        terminal "nmcli --ask device wifi connect \"$ssid\""
+    fi
 }
 
 menu() {
@@ -131,8 +139,11 @@ nm_status && state=on
 if has nmcli; then
     ssid=$(nmcli -t -f ACTIVE,SSID device wifi 2>/dev/null | awk -F: '$1=="yes"{print $2; exit}')
     [ -n "${ssid:-}" ] || ssid=$(nmcli -t -f NAME,TYPE connection show --active 2>/dev/null | awk -F: '$2=="802-11-wireless"{print $1; exit}')
+    wifi_radio=$(nmcli radio wifi 2>/dev/null || echo disabled)
+    [ "$wifi_radio" = enabled ] && wifi_state="activado" || wifi_state="desactivado"
 else
     ssid=
+    wifi_state="desactivado"
 fi
 [ -n "${ssid:-}" ] || ssid="sin Wi-Fi activo"
 
@@ -142,7 +153,7 @@ Wi-Fi: escanear y conectar"
 options="$options
 Abrir nmtui"
 has nmcli && options="$options
-Activar/desactivar Wi-Fi"
+Activar/desactivar Wi-Fi ($wifi_state)"
 has nmtui && options="$options
 Editor de conexiones"
 options="$options
@@ -157,7 +168,7 @@ case "$choice" in
     "Estado de la red")
         terminal "$SELF --status" ;;
     "Wi-Fi: escanear y conectar")
-        wifi_connect ;;
+        wifi_scan_and_connect ;;
     "Abrir nmtui")
         if nm_ensure && has nmtui; then
             terminal "nmtui"

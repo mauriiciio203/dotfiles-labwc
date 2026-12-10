@@ -135,6 +135,9 @@
     </keybind>
     <!-- Centrar la ventana activa con Super + V -->
     <keybind key="W-v"><action name="AutoPlace" policy="center" /></keybind>
+
+    <!-- Rotar ventanas en el lienzo infinito con Super + X -->
+    <keybind key="W-x"><action name="NextWindowImmediate" workspace="current" output="all" /></keybind>
   </keyboard>
   <mouse>
     <default />
