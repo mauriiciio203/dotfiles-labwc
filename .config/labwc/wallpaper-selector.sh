@@ -37,7 +37,7 @@ printf '%s\n' "$image" > "$cache/poem-wallpaper"
 apply "$image"
 
 if command -v wal >/dev/null 2>&1; then
-    wal -n -q -t -i "$image" || :
+    wal -n -q -t -e -i "$image" || :
     if [ -s "$cache/colors-fuzzel.ini" ]; then
         # Conserva la fuente y la geometría; reemplaza solo [colors].
         f="$HOME/.config/fuzzel/fuzzel.ini"
@@ -55,3 +55,4 @@ fi
 # wal-waybar actualiza Waybar y tema-aplicar recarga los bordes de labwc con
 # SIGHUP (equivalente seguro a --reconfigure: no recoloca ventanas flotantes).
 exec "$bin/wal-waybar"
+

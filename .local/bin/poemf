@@ -1,0 +1,27 @@
+#!/bin/sh
+# Poemwc — lee el poema del proyecto en fuzzel.
+set -u
+
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" 2>/dev/null && pwd)
+file="${XDG_DATA_HOME:-$HOME/.local/share}/poemwc/poem.txt"
+[ -f "$file" ] || file="$HOME/share/poemwc/poem.txt"
+[ -f "$file" ] || file="$here/../../share/poemwc/poem.txt"
+
+if [ ! -f "$file" ]; then
+    command -v notify-send >/dev/null 2>&1 &&
+        notify-send -a 'Poema' 'No se encontró el poema' 'Ejecuta install.sh para instalarlo.' >/dev/null 2>&1 || :
+    exit 1
+fi
+
+if command -v fuzzel >/dev/null 2>&1; then
+    lines=$(wc -l < "$file")
+    [ "$lines" -le 30 ] || lines=30
+    exec fuzzel --dmenu --prompt 'Poema > ' --lines "$lines" --minimal-lines < "$file"
+fi
+
+# Fallback: terminal si no hay fuzzel
+if command -v foot >/dev/null 2>&1; then
+    exec foot -e less "$file"
+fi
+exec "${PAGER:-less}" "$file"
+

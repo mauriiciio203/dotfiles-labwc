@@ -151,3 +151,4 @@ void main() {
     col = mix(col, col_ring, ring_alpha);
     fragColor = vec4(col, 1.0);
 }
+

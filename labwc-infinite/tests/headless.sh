@@ -31,3 +31,4 @@ check() { # dx dy
 }
 check 100 50; check -137 -300; check 1 1; check 300 0; check -380 255; check 64 -17
 echo "Todas las pruebas pasaron."
+

@@ -12,6 +12,15 @@
     </item>
   </menu>
 
+  <menu id="poem-menu" label="Poema">
+    <item label="Versión Fuzzel (poemf)">
+      <action name="Execute" command="sh -c 'exec &quot;$HOME/.local/bin/poem-exec&quot; &quot;$HOME/.local/bin/poemf&quot;'" />
+    </item>
+    <item label="Versión Terminal (poemt)">
+      <action name="Execute" command="sh -c 'exec &quot;$HOME/.local/bin/poem-exec&quot; &quot;$HOME/.local/bin/poemt&quot;'" />
+    </item>
+  </menu>
+
   <menu id="root-menu" label="root-menu">
     <item label="Terminal">
       <action name="Execute" command="sh -c 'exec &quot;$HOME/.local/bin/poem-exec&quot; foot'" />
@@ -22,9 +31,7 @@
     <item label="Bluetooth">
       <action name="Execute" command="sh -c 'exec &quot;$HOME/.local/bin/poem-exec&quot; foot -e &quot;$HOME/.local/bin/bt-menu&quot;'" />
     </item>
-    <item label="Poema">
-      <action name="Execute" command="sh -c 'exec &quot;$HOME/.local/bin/poem-exec&quot; &quot;$HOME/.local/bin/poem&quot;'" />
-    </item>
+    <menu id="poem-menu" />
     <menu id="tex-menu" />
     <item label="Reconfigure">
       <action name="Reconfigure" />
@@ -34,3 +41,4 @@
     </item>
   </menu>
 </openbox_menu>
+

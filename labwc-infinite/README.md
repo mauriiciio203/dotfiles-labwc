@@ -28,3 +28,4 @@ Diagnóstico: `~/.local/bin/labwc-infinite ctl status`. Prueba automatizada opci
 cargo build --release --locked --manifest-path labwc-infinite/Cargo.toml
 sh labwc-infinite/tests/headless.sh
 ```
+

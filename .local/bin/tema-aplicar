@@ -24,3 +24,4 @@ pid=$(pgrep -x labwc 2>/dev/null | head -n1 || :)
 [ -n "$pid" ] || exit 0
 kill -HUP "$pid" 2>/dev/null || :
 exit 0
+

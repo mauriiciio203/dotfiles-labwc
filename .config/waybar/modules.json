@@ -22,3 +22,4 @@
         "on-click": "ydotool key 2:1 2:0 2>/dev/null || true"
     }
 }
+

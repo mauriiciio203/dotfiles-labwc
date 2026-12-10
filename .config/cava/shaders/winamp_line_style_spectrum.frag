@@ -110,3 +110,4 @@ void main()
         fragColor = vec4(bg_color,1.0);
     }
 }
+

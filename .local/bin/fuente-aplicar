@@ -74,7 +74,13 @@ if cmp -s "$tmp" "$fcfile"; then rm -f "$tmp"; else mv -f "$tmp" "$fcfile"; fi
 command -v fc-cache >/dev/null 2>&1 && fc-cache -f >/dev/null 2>&1 || :
 
 # Tamaño base para el modo lanzado directamente, sin reiniciar Waybar.
-newfont=$(printf '.modules-center label { font-family: %s; font-size: 17px; }\n' "$css")
+# Preserva el font-size calculado por bar-aplicar (proporcional a la altura del perfil).
+current_size=17
+if [ -f "$cfg/waybar/font.css" ]; then
+    current_size=$(sed -n 's/.*font-size: \([0-9][0-9]*\)px.*/\1/p' "$cfg/waybar/font.css" | head -n1)
+    [ -n "$current_size" ] || current_size=17
+fi
+newfont=$(printf '.modules-center label { font-family: %s; font-size: %spx; }\n' "$css" "$current_size")
 if [ ! -f "$cfg/waybar/font.css" ] || [ "$newfont" != "$(cat "$cfg/waybar/font.css")" ]; then
     tmp=$(mktemp "$cfg/waybar/.font.XXXXXX") || exit 1
     printf '%s\n' "$newfont" > "$tmp"
@@ -82,3 +88,4 @@ if [ ! -f "$cfg/waybar/font.css" ] || [ "$newfont" != "$(cat "$cfg/waybar/font.c
 fi
 [ "${1:-}" != --no-reload ] || exit 0
 exec "$HOME/.local/bin/bar-reload"
+

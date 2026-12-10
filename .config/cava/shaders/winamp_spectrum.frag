@@ -133,3 +133,4 @@ void main()
 
     fragColor = vec4(rgb, peak);
 }
+

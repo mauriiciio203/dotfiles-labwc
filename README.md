@@ -46,7 +46,8 @@ sh install.sh --no-deps --no-system
 El instalador detecta `$USER`, `$HOME`, el gestor de paquetes (`apk`, `pacman`,
 `apt`, `dnf`, `xbps`, `zypper`, `emerge`, `pkg`...), el init y el elevador
 disponible (`sudo`, `doas`, `pkexec` o `su`). Antes de tocar nada guarda un
-backup reversible en `~/.local/state/poemwc/backups`.
+backup reversible en `~/.local/state/poemwc/backups`. Si `cava` o `pfetch` no
+están en los repositorios, se compilan o descargan desde Git.
 
 En Alpine, si falta el repositorio `community`, se avisa y se intenta añadir
 antes de instalar las dependencias.
@@ -65,6 +66,8 @@ sh install.sh --restore-net ID
 | `Super + Return` | Terminal `foot` |
 | `Super + D` | Lanzador `fuzzel` |
 | `Super + W` | Selector de fondo |
+| `Super + 1..4` | Cambiar de workspace |
+| `Super + Shift + 1..4` | Mover ventana al workspace |
 | `Super + N` | Menú de red |
 | `Super + Shift + N` | Menú Bluetooth |
 | `Super + J` | Activar/desactivar lienzo infinito |
@@ -95,7 +98,8 @@ Los binarios se instalan en `~/.local/bin`; la configuración respeta
 - El zoom usa `wlr-randr` (protocolo `zwlr_output_manager_v1`) y compensa el
   desplazamiento para mantener fijo el punto bajo el cursor.
 - `tema-aplicar` usa `SIGHUP` sobre labwc: recarga colores sin recolocar
-  ventanas flotantes. Waybar se recarga con `SIGUSR2` por el mismo motivo.
+  ventanas flotantes. Waybar recarga su CSS con `reload_style_on_change`, sin
+  reiniciar el proceso.
 - labwc 0.20 solo dibuja un borde SSD por ventana: Poemwc usa 2 px más el
   separador del título; la doble línea concéntrica se aplica en Waybar. Fuzzel
   también admite un único borde.
@@ -106,3 +110,4 @@ Los binarios se instalan en `~/.local/bin`; la configuración respeta
 ## Licencia
 
 MIT.
+

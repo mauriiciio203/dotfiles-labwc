@@ -289,14 +289,81 @@ pkg_install() {
     esac
 }
 
-pkg_install_many() {
+pkg_installed() {
+    [ "$#" -gt 0 ] || return 1
+    case "$pm" in
+        pacman)  pacman -Q "$1" >/dev/null 2>&1 ;;
+        xbps)    xbps-query "$1" >/dev/null 2>&1 ;;
+        apk)     apk info -e "$1" >/dev/null 2>&1 ;;
+        apt)     dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed' ;;
+        dnf|zypper) rpm -q "$1" >/dev/null 2>&1 ;;
+        emerge)  portageq has_version / "$1" >/dev/null 2>&1 ;;
+        pkg)     pkg info -e "$1" >/dev/null 2>&1 ;;
+        pkg_add|pkgin) pkg_info -e "$1" >/dev/null 2>&1 ;;
+        *)       return 1 ;;
+    esac
+}
+
+pkg_available() {
+    [ "$#" -gt 0 ] || return 1
+    [ "${offline:-no}" = yes ] && return 0
+    case "$pm" in
+        pacman)  pacman -Si "$1" >/dev/null 2>&1 || pacman -Sg "$1" >/dev/null 2>&1 ;;
+        xbps)    xbps-query -R "$1" >/dev/null 2>&1 ;;
+        apk)     apk search -x -q "$1" >/dev/null 2>&1 ;;
+        apt)     apt-cache show "$1" >/dev/null 2>&1 ;;
+        dnf)     dnf -q info "$1" >/dev/null 2>&1 ;;
+        zypper)  zypper --non-interactive info "$1" >/dev/null 2>&1 ;;
+        emerge)  [ -n "$(portageq best_version / "$1" 2>/dev/null)" ] ;;
+        pkg|pkg_add|pkgin|cave) return 0 ;;
+        nix)     return 1 ;;
+        *)       return 0 ;;
+    esac
+}
+
+pkg_available_list() {
     [ "$#" -gt 0 ] || return 0
-    if pkg_install "$@"; then
+    if [ "${offline:-no}" = yes ]; then
+        printf '%s\n' "$@"
         return 0
     fi
-    warn 'Fallo el bloque de paquetes; probando uno a uno...' \
-         'Package batch failed; trying one by one...'
+    case "$pm" in
+        apk)
+            _list=$(apk search -x -q "$@" 2>/dev/null || :)
+            for _p in "$@"; do
+                printf '%s\n' "$_list" | grep -Fqx "$_p" && printf '%s\n' "$_p"
+            done ;;
+        *)
+            for _p in "$@"; do
+                pkg_available "$_p" && printf '%s\n' "$_p"
+            done ;;
+    esac
+}
+
+pkg_install_many() {
+    [ "$#" -gt 0 ] || return 0
+    if [ "${dry:-no}" = yes ]; then
+        pkg_install "$@"
+        return 0
+    fi
+    _want=
     for _p in "$@"; do
+        pkg_installed "$_p" || _want="$_want $_p"
+    done
+    [ -n "$_want" ] || return 0
+    # shellcheck disable=SC2086
+    if pkg_install $_want; then
+        return 0
+    fi
+    warn 'Fallo el bloque de paquetes; comprobando disponibilidad...' \
+         'Package batch failed; checking availability...'
+    # shellcheck disable=SC2086
+    _avail=$(pkg_available_list $_want)
+    for _p in $_want; do
+        if ! printf '%s\n' "$_avail" | grep -Fqx "$_p"; then
+            warn "No disponible en repos / unavailable in repositories: $_p"
+            continue
+        fi
         pkg_install "$_p" || warn "No se pudo instalar / could not install: $_p"
     done
     return 0
@@ -628,7 +695,6 @@ deps_alpine() {
         networkmanager networkmanager-cli networkmanager-tui networkmanager-wifi \
         dbus-openrc seatd seatd-openrc util-linux procps-ng libxml2-utils iproute2 \
         brightnessctl wlr-randr bluez bluez-openrc xwayland
-    command -v cava >/dev/null 2>&1 || build_cava || warn 'cava no disponible / cava unavailable'
 }
 
 deps_debian() {
@@ -743,6 +809,11 @@ install_deps() {
             *) warn "Distro no reconocida; instala las dependencias manualmente: $distro" \
                     "Unknown distro; install dependencies manually: $distro" ;;
         esac
+        if [ "$distro" != nixos ] && ! command -v cava >/dev/null 2>&1; then
+            log 'cava no disponible; compilando desde Git...' \
+                'cava unavailable; building from Git...'
+            build_cava || warn 'cava no disponible / cava unavailable'
+        fi
     fi
     install_pywal_fallback
     install_pfetch_fallback
@@ -825,22 +896,60 @@ install_fonts() {
     fi
 }
 
-# ---------- cava (Alpine/Chimera) ----------
+# ---------- cava desde Git / cava from Git ----------
 build_cava() {
-    case "$distro" in
-        alpine|chimera) ;;
-        *) return 1 ;;
+    command -v cava >/dev/null 2>&1 && return 0
+    [ "${offline:-no}" = no ] || return 1
+    command -v git >/dev/null 2>&1 || pkg_install_many git
+    command -v git >/dev/null 2>&1 || {
+        warn 'git no disponible para compilar cava.' 'git unavailable to build cava.'
+        return 1
+    }
+    case "$pm" in
+        pacman)
+            pkg_install_many cmake fftw alsa-lib libpulse pipewire iniparser ncurses \
+                autoconf automake libtool pkgconf ;;
+        xbps)
+            pkg_install_many cmake fftw-devel alsa-lib-devel pulseaudio-devel pipewire-devel \
+                iniparser-devel ncurses-devel autoconf automake libtool pkg-config ;;
+        apk)
+            pkg_install_many cmake fftw-dev alsa-lib-dev pulseaudio-dev pipewire-dev \
+                iniparser-dev ncurses-dev autoconf automake libtool pkgconf ;;
+        apt)
+            pkg_install_many cmake libfftw3-dev libasound2-dev libpulse-dev \
+                libpipewire-0.3-dev libiniparser-dev libncurses-dev autoconf automake \
+                libtool pkg-config ;;
+        dnf)
+            pkg_install_many cmake fftw-devel alsa-lib-devel pulseaudio-libs-devel \
+                pipewire-devel iniparser-devel ncurses-devel autoconf automake libtool \
+                pkgconf ;;
+        zypper)
+            pkg_install_many cmake fftw3-devel alsa-devel pulseaudio-devel pipewire-devel \
+                libiniparser-devel ncurses-devel autoconf automake libtool pkg-config ;;
+        emerge|cave)
+            pkg_install_many dev-util/cmake sci-libs/fftw media-libs/alsa-lib \
+                media-libs/libpulse media-video/pipewire dev-libs/iniparser sys-libs/ncurses \
+                sys-devel/autoconf sys-devel/automake sys-devel/libtool dev-util/pkgconf ;;
+        pkg)
+            pkg_install_many cmake fftw3 alsa-lib pulseaudio pipewire iniparser ncurses \
+                autoconf automake libtool pkgconf ;;
+        pkg_add|pkgin)
+            pkg_install_many cmake fftw3 alsa-lib ncurses autoconf automake libtool pkgconf ;;
+        *)
+            return 1 ;;
     esac
-    pkg_install_many cmake fftw-dev alsa-lib-dev pulseaudio-dev pipewire-dev \
-        iniparser-dev ncurses-dev autoconf automake libtool pkgconf || return 1
-    _ctmp=$(mktemp -d)
+    _ctmp=$(mktemp -d "${TMPDIR:-/tmp}/poemwc-cava.XXXXXX") || return 1
     _jobs=$(nproc 2>/dev/null || echo 2)
+    _log="$cache_dir/poemwc/cava-build.log"
+    mkdir -p "${_log%/*}"
     if ( git clone --depth 1 https://github.com/karlstav/cava.git "$_ctmp/cava" &&
          cd "$_ctmp/cava" && ./autogen.sh && ./configure &&
-         make -j"$_jobs" && priv make install ); then
+         make -j"$_jobs" && priv make install ) >"$_log" 2>&1; then
         rm -rf "$_ctmp"
         return 0
     fi
+    warn 'Falló la compilación de cava; revisa el log.' 'cava build failed; see the log.'
+    tail -n 20 "$_log" >&2 2>/dev/null || :
     rm -rf "$_ctmp"
     return 1
 }
@@ -1025,6 +1134,9 @@ setup_bluetooth() {
     }
     svc_enable bt || { warn 'No se pudo habilitar Bluetooth.' 'Could not enable Bluetooth.'; return 0; }
     svc_active bt || svc_start bt || warn 'No se pudo iniciar Bluetooth.' 'Could not start Bluetooth.'
+    if command -v rfkill >/dev/null 2>&1; then
+        priv rfkill unblock bluetooth 2>/dev/null || :
+    fi
     log 'Bluetooth listo / ready.'
 }
 
@@ -1117,7 +1229,7 @@ init_pywal() {
     _wall=$(find_wallpaper || make_default_wallpaper || :)
     [ -n "$_wall" ] || { warn 'Sin wallpaper para inicializar pywal.' 'No wallpaper to initialize pywal.'; return 0; }
     log "Inicializando pywal con / with: $_wall"
-    if wal_run -n -q -t -i "$_wall"; then
+    if wal_run -n -q -t -e -i "$_wall"; then
         [ -f "$cache_dir/wal/wal" ] || printf '%s\n' "$_wall" > "$cache_dir/wal/wal"
     else
         warn 'pywal falló; se usan colores de respaldo.' 'pywal failed; using fallback colors.'
@@ -1427,6 +1539,8 @@ while IFS= read -r rel; do
     rmdir "$tmp"
 done < "$backup/manifest"
 
+rm -f "$config_dir/labwc/conf.d/workspaces.xml"
+
 # Permisos explícitos / explicit permissions
 chmod 755 "$bin_dir" 2>/dev/null || :
 find "$bin_dir" -maxdepth 1 -type f -exec chmod 755 {} + 2>/dev/null || :
@@ -1445,7 +1559,7 @@ if command -v fc-cache >/dev/null 2>&1; then
     fi
 fi
 
-# Recargar Waybar sin reiniciar (evita mover ventanas flotantes)
+# Recargar Waybar (reinicia una vez si la instancia no vigila el CSS)
 if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -x "$bin_dir/bar-reload" ]; then
     "$bin_dir/bar-reload" >/dev/null 2>&1 || :
 fi
@@ -1476,3 +1590,4 @@ fi
 summary
 log '¡Listo! Cierra sesión y vuelve a entrar.' \
      'Done! Log out and back in.'
+

@@ -14,8 +14,9 @@ window#waybar {
 .modules-center label {
     color: @wal_fg;
 }
-/* Exactamente dos divisorias: batería | usuario+coords | hora */
+/* Exactamente dos divisorias: batería | usuario+coords+hora | workspaces */
 #custom-user,
-#clock {
+#custom-ws {
     border-left: 2px solid @wal_border;
 }
+

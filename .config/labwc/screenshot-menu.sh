@@ -10,3 +10,4 @@ case "$opcion" in
         grim -g "$area" "$HOME/Pictures/screenshot_$(date +%Y%m%d_%H%M%S).png"
         ;;
 esac
+

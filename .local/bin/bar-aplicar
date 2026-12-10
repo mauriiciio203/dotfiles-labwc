@@ -8,7 +8,7 @@ case "$mode" in
     oculta|off|none|ocultar) exec "$HOME/.local/bin/poem-process" waybar;;
     *) mode=larga;;
 esac
-cd "$cfg"
+cd "$cfg/$mode"
 # Usa la altura lógica del perfil activo como base tipográfica.
 height=$(awk -F: '/^[[:space:]]*"height"[[:space:]]*:/ {if (match($2, /[0-9]+/)) print substr($2, RSTART, RLENGTH); exit}' "$cfg/$mode/config.jsonc")
 case "$height" in [1-9]|[1-9][0-9]|[1-9][0-9][0-9]) ;; *) height=26;; esac
@@ -21,3 +21,4 @@ if [ "$font" != "$(cat "$cfg/font.css")" ]; then
     mv -f "$tmp" "$cfg/font.css"
 fi
 exec "$HOME/.local/bin/poem-process" waybar -c "$cfg/$mode/config.jsonc" -s "$cfg/$mode/style.css"
+

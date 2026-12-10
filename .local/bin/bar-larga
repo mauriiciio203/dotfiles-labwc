@@ -2,3 +2,4 @@
 set -eu
 printf '%s\n' 'larga' > "$HOME/.config/waybar/estado"
 exec "$HOME/.local/bin/bar-aplicar"
+

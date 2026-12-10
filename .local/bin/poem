@@ -46,3 +46,4 @@ case "${1:-}" in
         printf 'uso: poem [--term|--nano]\n' >&2
         exit 2 ;;
 esac
+

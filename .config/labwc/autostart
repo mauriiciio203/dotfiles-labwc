@@ -41,3 +41,4 @@ if [ -x "$bin/labwc-infinite" ] && [ -n "${XDG_RUNTIME_DIR:-}" ]; then
     "$bin/poem-exec" "$bin/labwc-infinite" daemon > "$XDG_RUNTIME_DIR/labwc-infinite.log" 2>&1 &
 fi
 # END labwc-infinite
+

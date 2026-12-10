@@ -51,3 +51,4 @@ void main() {
         fragColor = texture(inputTexture, offsetCoord);
     }
 }
+

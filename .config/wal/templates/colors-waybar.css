@@ -2,3 +2,4 @@
 @define-color wal_fg #{foreground.strip};
 @define-color wal_border #{color4.strip};
 @define-color wal_alt #{color1.strip};
+

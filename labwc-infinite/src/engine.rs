@@ -3,8 +3,8 @@
 use std::fs::File;
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::net::UnixListener;
-use std::path::{Path, PathBuf};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use crate::config::Config;
@@ -88,13 +88,10 @@ struct Shared {
     state_file: PathBuf,
     layout_tiled: bool,
     quit: bool,
-    // Zoom real de cámara: escala de salida + pan compensado.
-    zoom: f64,
-    zoom_pan: (f64, f64),
     cursor: (f64, f64),
     cursor_valid: bool,
     out_size: (f64, f64),
-    last_zoom: Instant,
+    watchers: Vec<UnixStream>,
 }
 
 impl Shared {
@@ -118,15 +115,32 @@ impl Shared {
             state_file,
             layout_tiled: false,
             quit: false,
-            zoom: 1.0,
-            zoom_pan: (0.0, 0.0),
             cursor: (0.0, 0.0),
             cursor_valid: false,
             out_size: (0.0, 0.0),
-            last_zoom: now,
+            watchers: Vec::new(),
         }
     }
 
+    fn coords_line(&self) -> String {
+        format!("[x{} y{}]", -self.offset.0, -self.offset.1)
+    }
+
+    fn add_watcher(&mut self, mut s: UnixStream) {
+        s.set_write_timeout(Some(Duration::from_millis(500))).ok();
+        if s.write_all(format!("{}\n", self.coords_line()).as_bytes()).is_ok() {
+            self.watchers.push(s);
+        }
+    }
+
+    fn broadcast_coords(&mut self) {
+        if self.watchers.is_empty() {
+            return;
+        }
+        let line = format!("{}\n", self.coords_line());
+        self.watchers
+            .retain_mut(|w| w.write_all(line.as_bytes()).is_ok());
+    }
 
     fn add_pan(&mut self, dx: f64, dy: f64, touch: bool) {
         if dx == 0.0 && dy == 0.0 {
@@ -168,7 +182,6 @@ impl Shared {
 
     fn home(&mut self) {
         let target = (-(self.offset.0 as f64) - self.pending.0, -(self.offset.1 as f64) - self.pending.1);
-        self.zoom_pan = (0.0, 0.0);
         self.inertia = None;
         self.anim = Some(Anim { start: Instant::now(), dur: Duration::from_millis(280), target, done: (0.0, 0.0) });
     }
@@ -224,6 +237,7 @@ impl Shared {
             Ok(()) => {
                 self.offset.0 += ix as i64;
                 self.offset.1 += iy as i64;
+                self.broadcast_coords();
             }
             Err(e) => {
                 eprintln!("labwc-infinite: error enviando teclas: {e}");
@@ -246,70 +260,6 @@ impl Shared {
         }
         self.cursor.0 = (self.cursor.0 + dx).clamp(0.0, self.out_size.0.max(1.0));
         self.cursor.1 = (self.cursor.1 + dy).clamp(0.0, self.out_size.1.max(1.0));
-    }
-
-    /// Cambia la escala de la salida y desplaza el lienzo para que el punto
-    /// bajo el puntero (o el centro si aún no se movió) quede fijo en pantalla.
-    fn zoom_by(&mut self, factor: f64) {
-        if !(factor.is_finite() && factor > 0.0) {
-            return;
-        }
-        if self.last_zoom.elapsed() < Duration::from_millis(120) {
-            return;
-        }
-        let new = (self.zoom * factor).clamp(0.5, 2.0);
-        if (new - self.zoom).abs() < 0.005 {
-            return;
-        }
-        let Ok(geo) = get_output_geometry() else { return };
-        if !self.cursor_valid {
-            self.cursor = (geo.width as f64 / 2.0, geo.height as f64 / 2.0);
-            self.cursor_valid = true;
-            self.out_size = (geo.width as f64, geo.height as f64);
-        }
-        if !set_output_scale(&geo.name, new) {
-            eprintln!(
-                "labwc-infinite: wlr-randr no pudo aplicar output={:?} scale={new:.3}",
-                geo.name
-            );
-            return;
-        }
-        let old = self.zoom;
-        let dx = self.cursor.0 * (old / new - 1.0);
-        let dy = self.cursor.1 * (old / new - 1.0);
-        self.zoom = new;
-        self.zoom_pan.0 += dx;
-        self.zoom_pan.1 += dy;
-        self.out_size = (geo.width as f64 * old / new, geo.height as f64 * old / new);
-        self.cursor.0 = (self.cursor.0 * old / new).clamp(0.0, self.out_size.0.max(1.0));
-        self.cursor.1 = (self.cursor.1 * old / new).clamp(0.0, self.out_size.1.max(1.0));
-        self.last_zoom = Instant::now();
-        self.add_pan(dx, dy, false);
-        let _ = std::fs::write(&self.state_file, format!("on\nzoom={:.3}\n", self.zoom));
-    }
-
-    /// Vuelve a 1.0x deshaciendo el pan acumulado por el zoom, pero sin tocar
-    /// el desplazamiento manual del lienzo ni las coordenadas lógicas.
-    fn zoom_reset(&mut self) {
-        if (self.zoom - 1.0).abs() < 0.005 {
-            return;
-        }
-        let Ok(geo) = get_output_geometry() else { return };
-        let old = self.zoom;
-        if !set_output_scale(&geo.name, 1.0) {
-            eprintln!("labwc-infinite: wlr-randr no pudo volver a scale=1.0");
-            return;
-        }
-        let undo = self.zoom_pan;
-        self.zoom = 1.0;
-        self.zoom_pan = (0.0, 0.0);
-        self.add_pan(-undo.0, -undo.1, false);
-        self.out_size = (geo.width as f64 * old, geo.height as f64 * old);
-        self.cursor.0 = (self.cursor.0 * old).clamp(0.0, self.out_size.0.max(1.0));
-        self.cursor.1 = (self.cursor.1 * old).clamp(0.0, self.out_size.1.max(1.0));
-        self.last_zoom = Instant::now();
-        let _ = std::fs::write(&self.state_file, "off\n");
-        notify(&self.cfg, "Zoom 1.0x; coordenadas lógicas restauradas");
     }
 
     fn set_infinite(&mut self, on: bool) {
@@ -427,20 +377,6 @@ fn handle_events(d: &mut Dev, evs: &[Ev], sh: &mut Shared) {
             (evdev::EV_REL, Kind::Mouse | Kind::Touchpad) => match e.code {
                 evdev::REL_X => d.rel.0 += e.value,
                 evdev::REL_Y => d.rel.1 += e.value,
-                // Super + rueda: zoom real centrado en el puntero.
-                0x08 => {
-                    if sh.super_down && e.value != 0 {
-                        let f = if e.value > 0 { 1.15 } else { 1.0 / 1.15 };
-                        sh.zoom_by(f);
-                    }
-                }
-                // REL_WHEEL_HI_RES (0x0b): alta resolución, 120 = una muesca.
-                0x0b => {
-                    if sh.super_down && e.value != 0 {
-                        let f = if e.value > 0 { 1.15 } else { 1.0 / 1.15 };
-                        sh.zoom_by(f);
-                    }
-                }
                 _ => {}
             },
             (evdev::EV_ABS, Kind::Touchpad) => {
@@ -488,37 +424,6 @@ fn on_report(d: &mut Dev, sh: &mut Shared) {
     match d.kind {
         Kind::Touchpad => {
             let fingers = d.fingers();
-            // Pellizco de dos dedos (en modo infinito o con Super): zoom real.
-            if fingers == 2 && d.btns == 0 && (sh.super_down || sh.infinite) {
-                let mut pts = [(0.0f64, 0.0f64); 2];
-                let mut n = 0usize;
-                if d.tp.mt {
-                    for s in d.tp.slots.iter().filter(|s| s.active && s.has_x && s.has_y) {
-                        if n < 2 {
-                            pts[n] = (s.x as f64, s.y as f64);
-                            n += 1;
-                        }
-                    }
-                }
-                if n == 2 {
-                    let dist = ((pts[1].0 - pts[0].0).powi(2) + (pts[1].1 - pts[0].1).powi(2)).sqrt();
-                    if let Some(last) = d.tp.pinch_last {
-                        if last > 1.0 && dist > 0.0 {
-                            let ratio = dist / last;
-                            if ratio > 1.07 {
-                                sh.zoom_by(1.15);
-                            } else if ratio < 0.93 {
-                                sh.zoom_by(1.0 / 1.15);
-                            }
-                        }
-                    }
-                    d.tp.pinch_last = Some(dist);
-                }
-                d.tp.last = None;
-                d.tp.last_fingers = 0;
-                d.tp.panning = false;
-                return;
-            }
             d.tp.pinch_last = None;
             let gesture = fingers == 3 && d.btns == 0 && (sh.super_down || sh.infinite);
             let cen = if d.tp.mt {
@@ -572,47 +477,6 @@ fn on_report(d: &mut Dev, sh: &mut Shared) {
     }
 }
 
-
-/// Aplica la escala de una salida con wlr-randr (protocolo output-management).
-/// Se usa una utilidad externa pequeña para no duplicar todo el cliente
-/// zwlr_output_manager_v1 dentro del demonio.
-fn output_scale_with(cmd: &Path, name: &str) -> Option<f64> {
-    let out = std::process::Command::new(cmd)
-        .args(["--output", name])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    text.lines()
-        .find_map(|line| line.trim().strip_prefix("Scale:"))
-        .and_then(|v| v.trim().parse::<f64>().ok())
-}
-
-fn set_output_scale(name: &str, scale: f64) -> bool {
-    let value = format!("{scale:.4}");
-    let mut candidates: Vec<PathBuf> = vec![PathBuf::from("wlr-randr")];
-    if let Some(home) = std::env::var_os("HOME") {
-        candidates.push(PathBuf::from(home).join(".local/bin/wlr-randr"));
-    }
-    for cmd in candidates {
-        let _ = std::process::Command::new(&cmd)
-            .args(["--output", name, "--scale", &value])
-            .stdin(std::process::Stdio::null())
-            .output();
-        // labwc/wlroots aplica la escala de forma asíncrona y algunas
-        // versiones de wlr-randr devuelven un código distinto de cero aunque
-        // el cambio ya se haya aplicado: se comprueba leyendo la escala.
-        for _ in 0..5 {
-            std::thread::sleep(Duration::from_millis(40));
-            if let Some(actual) = output_scale_with(&cmd, name) {
-                if (actual - scale).abs() <= 0.02 {
-                    return true;
-                }
-            }
-        }
-    }
-    false
-}
 
 pub fn socket_path() -> PathBuf {
     let rt = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/dev/null"));
@@ -890,7 +754,6 @@ fn reset_desktop(cfg: Config, offset: (i64, i64)) {
     };
     let gap = detect_gap();
     let (inset, top) = waybar_inset(output.height);
-    let ux = output.x;
     let mut uy = output.y;
     let uw = output.width;
     let mut uh = output.height;
@@ -917,7 +780,7 @@ fn reset_desktop(cfg: Config, offset: (i64, i64)) {
     eprintln!(
         "labwc-infinite: salida {} {}x{} en ({},{}), grid {}x{}, tile {}x{}, usable {}x{} en ({},{}), gap {}",
         output.name, output.width, output.height, output.x, output.y,
-        cols, rows, tile_w, tile_h, uw, uh, ux, uy, gap
+        cols, rows, tile_w, tile_h, uw, uh, output.x, uy, gap
     );
 
     for (idx, id) in order.iter().enumerate() {
@@ -1022,41 +885,16 @@ fn handle_ctl(line: &str, devs: &[Dev], sh: &mut Shared) -> String {
             sh.layout_tiled = true;
             let offset = (sh.offset.0, sh.offset.1);
             sh.offset = (0, 0);
-            sh.zoom_pan = (0.0, 0.0);
             sh.pending = (0.0, 0.0);
             sh.inertia = None;
             sh.anim = None;
             sh.touch_active = false;
             sh.vel = (0.0, 0.0);
+            sh.broadcast_coords();
             let cfg = sh.cfg.clone();
             std::thread::spawn(move || reset_desktop(cfg, offset));
             "reset=tiling".into()
         }
-        Some("zoom-in") => {
-            sh.zoom_by(1.15);
-            format!("zoom={:.3}", sh.zoom)
-        }
-        Some("zoom-out") => {
-            sh.zoom_by(1.0 / 1.15);
-            format!("zoom={:.3}", sh.zoom)
-        }
-        Some("zoom-reset") => {
-            sh.zoom_reset();
-            format!("zoom={:.3}", sh.zoom)
-        }
-        Some("zoom") => match it.next() {
-            Some("in") => { sh.zoom_by(1.15); format!("zoom={:.3}", sh.zoom) }
-            Some("out") => { sh.zoom_by(1.0 / 1.15); format!("zoom={:.3}", sh.zoom) }
-            Some("reset") => { sh.zoom_reset(); format!("zoom={:.3}", sh.zoom) }
-            Some(v) => match v.parse::<f64>() {
-                Ok(f) if f.is_finite() && (0.5..=2.0).contains(&f) => {
-                    sh.zoom_by(f / sh.zoom);
-                    format!("zoom={:.3}", sh.zoom)
-                }
-                _ => "error: uso: zoom in|out|reset|FACTOR".into(),
-            },
-            None => "error: uso: zoom in|out|reset|FACTOR".into(),
-        },
         Some("coords") => format!("[x{} y{}]", -sh.offset.0, -sh.offset.1),
         Some("pan") => {
             let dx = it.next().and_then(|s| s.parse::<f64>().ok());
@@ -1092,13 +930,12 @@ fn handle_ctl(line: &str, devs: &[Dev], sh: &mut Shared) -> String {
             Err(e) => format!("error: {e}"),
         },
         Some("status") => format!(
-            "infinite={} layout={} super={} offset={},{} zoom={:.3} cursor={:.0},{:.0} devices={}",
+            "infinite={} layout={} super={} offset={},{} cursor={:.0},{:.0} devices={}",
             if sh.infinite { "on" } else { "off" },
             if sh.layout_tiled { "tiling" } else { "floating" },
             sh.super_down,
             sh.offset.0,
             sh.offset.1,
-            sh.zoom,
             sh.cursor.0,
             sh.cursor.1,
             devs.iter()
@@ -1110,7 +947,7 @@ fn handle_ctl(line: &str, devs: &[Dev], sh: &mut Shared) -> String {
             sh.quit = true;
             "bye".into()
         }
-        _ => "error: comando desconocido (toggle|on|off|home|reset|pan DX DY|zoom in|out|reset|FACTOR|coords|status|quit)".into(),
+        _ => "error: comando desconocido (toggle|on|off|home|reset|pan DX DY|coords|watch|status|quit)".into(),
     }
 }
 
@@ -1259,6 +1096,11 @@ pub fn run(cfg: Config) -> Result<(), String> {
                 let mut buf = [0u8; 256];
                 let n = s.read(&mut buf).unwrap_or(0);
                 let line = String::from_utf8_lossy(&buf[..n]).to_string();
+                if line.trim() == "watch" {
+                    s.set_read_timeout(None).ok();
+                    sh.add_watcher(s);
+                    continue;
+                }
                 let reply = handle_ctl(line.trim(), &devs, &mut sh);
                 let _ = s.write_all(format!("{reply}\n").as_bytes());
             }
@@ -1534,6 +1376,21 @@ mod tests {
     }
 
     #[test]
+    fn watchers_get_initial_and_updates() {
+        let mut s = sh();
+        let (a, mut b) = UnixStream::pair().unwrap();
+        b.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
+        s.add_watcher(a);
+        let mut buf = [0u8; 64];
+        let n = b.read(&mut buf).unwrap();
+        assert_eq!(&buf[..n], b"[x0 y0]\n");
+        s.offset = (12, -7);
+        s.broadcast_coords();
+        let n = b.read(&mut buf).unwrap();
+        assert_eq!(&buf[..n], b"[x-12 y7]\n");
+    }
+
+    #[test]
     fn grid_fits_every_window_without_cap() {
         for n in [1usize, 2, 3, 4, 5, 9, 16, 31, 100] {
             let (cols, rows) = calculate_grid(n, 1358, 728, 4);
@@ -1545,3 +1402,4 @@ mod tests {
         }
     }
 }
+

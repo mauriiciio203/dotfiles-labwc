@@ -6,7 +6,7 @@ mod evdev;
 mod keys;
 mod wl;
 
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
@@ -18,8 +18,7 @@ fn usage() -> ! {
         "labwc-infinite {}\n\n\
          USO:\n  \
          labwc-infinite daemon [--config RUTA]   inicia el demonio (poner en autostart)\n  \
-         labwc-infinite ctl COMANDO              toggle | on | off | home | reset | pan DX DY |
-                                          zoom in|out|reset|FACTOR | coords | status | quit\n  \
+         labwc-infinite ctl COMANDO              toggle | on | off | home | reset | pan DX DY | coords | watch | status | quit\n  \
          labwc-infinite print-keybinds [--minimal] [--bin RUTA]\n                                          \
          bloque <keybind> para rc.xml\n  \
          labwc-infinite print-mouse [--fragment] [--bin RUTA]  bloque <mouse> para rc.xml\n  \
@@ -109,6 +108,7 @@ fn ctl(args: &[String]) -> i32 {
     if args.is_empty() {
         usage();
     }
+    let watch = args.first().is_some_and(|a| a == "watch");
     let path = engine::socket_path();
     let mut s = match UnixStream::connect(&path) {
         Ok(s) => s,
@@ -117,9 +117,26 @@ fn ctl(args: &[String]) -> i32 {
             return 1;
         }
     };
-    s.set_read_timeout(Some(Duration::from_secs(2))).ok();
-    if s.write_all(args.join(" ").as_bytes()).is_err() {
+    if !watch {
+        s.set_read_timeout(Some(Duration::from_secs(2))).ok();
+    }
+    let mut cmd = args.join(" ");
+    cmd.push('\n');
+    if s.write_all(cmd.as_bytes()).is_err() {
         return 1;
+    }
+    if watch {
+        let mut stdout = std::io::stdout();
+        for line in BufReader::new(s).lines() {
+            let Ok(line) = line else { return 0; };
+            if line.starts_with("error") {
+                return 1;
+            }
+            if writeln!(stdout, "{line}").is_err() || stdout.flush().is_err() {
+                return 0;
+            }
+        }
+        return 0;
     }
     let mut out = String::new();
     if s.read_to_string(&mut out).is_err() { return 1; }
@@ -153,3 +170,4 @@ fn main() {
         _ => usage(),
     }
 }
+

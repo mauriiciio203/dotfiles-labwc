@@ -146,3 +146,4 @@ fi
 notify "No se pudo ajustar el brillo" "Revisa /sys/class/backlight o los permisos del grupo video."
 echo "No se pudo ajustar el brillo (¿permisos de /sys/class/backlight?)" >&2
 exit 1
+

@@ -134,16 +134,13 @@ if has nmcli; then
 else
     ssid=
 fi
-head="NetworkManager: $state"
 [ -n "${ssid:-}" ] || ssid="sin Wi-Fi activo"
-head="$head | $ssid"
 
 options="Estado de la red"
 has nmcli && options="$options
 Wi-Fi: escanear y conectar"
 options="$options
-Abrir nmtui (recomendado)
-nmtui (OG)"
+Abrir nmtui"
 has nmcli && options="$options
 Activar/desactivar Wi-Fi"
 has nmtui && options="$options
@@ -161,18 +158,11 @@ case "$choice" in
         terminal "$SELF --status" ;;
     "Wi-Fi: escanear y conectar")
         wifi_connect ;;
-    "Abrir nmtui (recomendado)")
+    "Abrir nmtui")
         if nm_ensure && has nmtui; then
             terminal "nmtui"
         else
             notify "Red" "nmtui no está disponible o NetworkManager no se pudo iniciar."
-        fi ;;
-    "nmtui (OG)")
-        if has nmtui; then
-            # Modo original: abre nmtui sin intentar arrancar el servicio.
-            terminal "nmtui"
-        else
-            notify "Red" "nmtui no está disponible."
         fi ;;
     "Activar/desactivar Wi-Fi")
         if ! nm_ensure || ! has nmcli; then
@@ -193,9 +183,5 @@ case "$choice" in
         if has nmcli; then
             "$SERVICE" restart nm >/dev/null 2>&1 && notify "Red" "NetworkManager reiniciado." || notify "Red" "No se pudo reiniciar NetworkManager."
         fi ;;
-    "Abrir gestor de red del sistema")
-        if has bsdconfig; then terminal "bsdconfig networking"
-        elif has netctl; then terminal "netctl"
-        elif has ifconfig; then terminal "ifconfig -a; netstat -rn"
-        else terminal "$SELF --status"; fi ;;
 esac
+

@@ -154,3 +154,4 @@ mod tests {
         assert_eq!(c.mouse_buttons, vec![0x110, 0x112]);
     }
 }
+

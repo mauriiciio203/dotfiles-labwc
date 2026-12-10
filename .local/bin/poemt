@@ -1,0 +1,36 @@
+#!/bin/sh
+# Poemwc — lee el poema del proyecto en terminal (less/nano).
+# Uso: poetm [--less|--nano]
+set -u
+
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" 2>/dev/null && pwd)
+file="${XDG_DATA_HOME:-$HOME/.local/share}/poemwc/poem.txt"
+[ -f "$file" ] || file="$HOME/share/poemwc/poem.txt"
+[ -f "$file" ] || file="$here/../../share/poemwc/poem.txt"
+
+if [ ! -f "$file" ]; then
+    command -v notify-send >/dev/null 2>&1 &&
+        notify-send -a 'Poema' 'No se encontró el poema' 'Ejecuta install.sh para instalarlo.' >/dev/null 2>&1 || :
+    exit 1
+fi
+
+case "${1:-}" in
+    --nano|-n)
+        command -v nano >/dev/null 2>&1 || {
+            printf 'nano no está instalado.\n' >&2
+            exit 1
+        }
+        if command -v foot >/dev/null 2>&1; then
+            exec foot -e nano "$file"
+        fi
+        exec nano "$file" ;;
+    *)
+        if command -v foot >/dev/null 2>&1; then
+            if command -v less >/dev/null 2>&1; then
+                exec foot -e less "$file"
+            fi
+            exec foot -e sh -c 'cat "$1"; printf "\nPulsa Enter para cerrar..."; read -r _' sh "$file"
+        fi
+        exec "${PAGER:-less}" "$file" ;;
+esac
+

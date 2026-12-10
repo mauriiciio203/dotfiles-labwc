@@ -40,18 +40,6 @@
       <action name="Close" />
     </keybind>
 
-    <!-- Acoplar a la Izquierda con Super + Flecha Izquierda -->
-    <keybind key="W-Left">
-      <action name="Unmaximize" />
-      <action name="SnapToEdge" direction="left" />
-    </keybind>
-
-    <!-- Acoplar a la Derecha con Super + Flecha Derecha -->
-    <keybind key="W-Right">
-      <action name="Unmaximize" />
-      <action name="SnapToEdge" direction="right" />
-    </keybind>
-
     <!-- Lanzar terminal Foot con Super + Enter -->
     <keybind key="W-Return">
       <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" foot'</command></action>
@@ -81,6 +69,20 @@
       <action name="GoToDesktop" to="4" />
     </keybind>
 
+    <!-- Mover ventana activa al Workspace con Super + Shift + 1..4 -->
+    <keybind key="W-S-1">
+      <action name="SendToDesktop" to="1" follow="yes" />
+    </keybind>
+    <keybind key="W-S-2">
+      <action name="SendToDesktop" to="2" follow="yes" />
+    </keybind>
+    <keybind key="W-S-3">
+      <action name="SendToDesktop" to="3" follow="yes" />
+    </keybind>
+    <keybind key="W-S-4">
+      <action name="SendToDesktop" to="4" follow="yes" />
+    </keybind>
+
     <!-- Cambiar entre Workspaces con Super + Ctrl + Flechas -->
     <keybind key="W-C-Left">
       <action name="GoToDesktop" to="left" wrap="yes" />
@@ -88,6 +90,7 @@
     <keybind key="W-C-Right">
       <action name="GoToDesktop" to="right" wrap="yes" />
     </keybind>
+
     <!-- Menú de red (fuzzel): estado, Wi-Fi, nmtui y diagnóstico -->
     <keybind key="W-n">
       <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/net-menu"'</command></action>
@@ -102,42 +105,36 @@
     <keybind key="W-S-v">
       <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/reset-desktop"'</command></action>
     </keybind>
-<keybind key="W-m">
-  <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.config/labwc/power-menu.sh"'</command></action>
-</keybind>
-<keybind key="XF86AudioRaiseVolume">
-  <action name="Execute" command="wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+" />
-</keybind>
-<keybind key="XF86AudioLowerVolume">
-  <action name="Execute" command="wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-" />
-</keybind>
-<keybind key="XF86AudioMute">
-  <action name="Execute" command="wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle" />
-</keybind>
-<keybind key="XF86MonBrightnessUp">
-  <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/brillo" up 5'</command></action>
-</keybind>
-<keybind key="XF86MonBrightnessDown">
-  <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/brillo" down 5'</command></action>
-</keybind>
+    <keybind key="W-m">
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.config/labwc/power-menu.sh"'</command></action>
+    </keybind>
+    <keybind key="XF86AudioRaiseVolume">
+      <action name="Execute" command="wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+" />
+    </keybind>
+    <keybind key="XF86AudioLowerVolume">
+      <action name="Execute" command="wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-" />
+    </keybind>
+    <keybind key="XF86AudioMute">
+      <action name="Execute" command="wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle" />
+    </keybind>
+    <keybind key="XF86MonBrightnessUp">
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/brillo" up 5'</command></action>
+    </keybind>
+    <keybind key="XF86MonBrightnessDown">
+      <action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/brillo" down 5'</command></action>
+    </keybind>
     <keybind key="W-b">
-  <action name="Execute">
-    <command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/bar-selector"'</command>
-  </action>
-</keybind>
-  <keybind key="W-S-b">
-    <action name="Execute">
-      <command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/fuente-selector"'</command>
-    </action>
-  </keybind>
+      <action name="Execute">
+        <command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/bar-selector"'</command>
+      </action>
+    </keybind>
+    <keybind key="W-S-b">
+      <action name="Execute">
+        <command>sh -c 'exec "$HOME/.local/bin/poem-exec" "$HOME/.local/bin/fuente-selector"'</command>
+      </action>
+    </keybind>
     <!-- Centrar la ventana activa con Super + V -->
     <keybind key="W-v"><action name="AutoPlace" policy="center" /></keybind>
-    <!-- Zoom real de cámara (scale + pan de la salida, no lupa) -->
-    <keybind key="W-equal"><action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/labwc-infinite" ctl zoom-in'</command></action></keybind>
-    <keybind key="W-plus"><action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/labwc-infinite" ctl zoom-in'</command></action></keybind>
-    <keybind key="W-minus"><action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/labwc-infinite" ctl zoom-out'</command></action></keybind>
-    <!-- Volver a 1.0x conservando las coordenadas lógicas -->
-    <keybind key="W-S-h"><action name="Execute"><command>sh -c 'exec "$HOME/.local/bin/labwc-infinite" ctl zoom-reset'</command></action></keybind>
   </keyboard>
   <mouse>
     <default />
@@ -147,3 +144,4 @@
     </context>
   </mouse>
 </labwc_config>
+

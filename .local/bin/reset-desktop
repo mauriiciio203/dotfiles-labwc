@@ -16,3 +16,4 @@ if command -v notify-send >/dev/null 2>&1; then
         "Inicia la sesión de nuevo o ejecuta: labwc-infinite daemon" >/dev/null 2>&1 || :
 fi
 exit 1
+

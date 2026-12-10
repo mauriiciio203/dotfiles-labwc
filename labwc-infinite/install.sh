@@ -6,3 +6,4 @@ case "${1:-}" in
     --uninstall) exec sh "$root/install.sh" --without-infinite;;
     *) exit 2;;
 esac
+

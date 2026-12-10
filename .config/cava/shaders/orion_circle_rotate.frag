@@ -143,3 +143,4 @@ void main() {
 
     fragColor = vec4(mix(bg_color, col, alpha), 1.0);
 }
+

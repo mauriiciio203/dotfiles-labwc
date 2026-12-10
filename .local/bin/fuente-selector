@@ -28,3 +28,4 @@ case "$eleccion" in
         exec "$HOME/.local/bin/fuente-aplicar"
         ;;
 esac
+

@@ -34,3 +34,4 @@ pid=$!
 if birth=$(awk '{print $22}' "/proc/$pid/stat" 2>/dev/null); then
     printf '%s %s\n' "$pid" "$birth" > "$pidfile"
 fi
+

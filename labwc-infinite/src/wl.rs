@@ -757,3 +757,4 @@ pub fn get_output_geometry() -> Result<OutputGeometry, String> {
     geometry.height = height;
     Ok(geometry)
 }
+

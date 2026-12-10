@@ -1,22 +1,12 @@
 #!/bin/sh
 # Poemwc — coordenadas del lienzo infinito para Waybar.
-# Mantiene una sola instancia aunque Waybar se recargue.
 set -u
 bin="$HOME/.local/bin/labwc-infinite"
-rt=${XDG_RUNTIME_DIR:-/tmp}
-state="$rt/poemwc-${WAYLAND_DISPLAY##*/}"
-mkdir -p "$state" 2>/dev/null || :
-exec 9>"$state/coords.lock" 2>/dev/null || exit 0
-flock 9 2>/dev/null || exit 0
+[ -x "$bin" ] || { printf '[x0 y0]\n'; exit 0; }
+out=$("$bin" ctl coords 2>/dev/null) || :
+case "$out" in
+    '['*) printf '%s\n' "$out" ;;
+    *) printf '[x0 y0]\n' ;;
+esac
+exec "$bin" ctl watch 2>/dev/null
 
-out='[x0 y0]'
-while :; do
-    if [ -x "$bin" ]; then
-        line=$("$bin" ctl coords 2>/dev/null) || line=
-        case "$line" in
-            '['*) out=$line ;;
-        esac
-    fi
-    printf '%s\n' "$out"
-    sleep 0.25
-done

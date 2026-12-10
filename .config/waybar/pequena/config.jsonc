@@ -3,6 +3,7 @@
     "position": "bottom",
     "margin-bottom": 6,
     "height": 26,
+    "reload_style_on_change": true,
     "modules-left": [],
     "modules-center": [
         "custom/bat",
@@ -17,3 +18,4 @@
         "modules.json"
     ]
 }
+

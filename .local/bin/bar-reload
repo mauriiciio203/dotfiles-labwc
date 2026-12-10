@@ -1,10 +1,20 @@
 #!/bin/sh
-# Recarga Waybar sin reiniciar el proceso (SIGUSR2) para no liberar su
-# zona exclusiva y no mover ventanas flotantes/acopladas.
 set -u
 if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ -z "${WAYLAND_DISPLAY:-}" ]; then
     exec "$HOME/.local/bin/bar-aplicar"
 fi
+cfgb="$HOME/.config/waybar"
+mode=larga
+[ ! -f "$cfgb/estado" ] || read -r mode < "$cfgb/estado" || :
+case "$mode" in
+    pequena|pequeña|small) mode=pequena;;
+    oculta|off|none|ocultar) exit 0;;
+    *) mode=larga;;
+esac
+cfg="$cfgb/$mode/config.jsonc"
+style="$cfgb/$mode/style.css"
+[ -f "$style" ] || exec "$HOME/.local/bin/bar-aplicar"
+
 state="$XDG_RUNTIME_DIR/poemwc-${WAYLAND_DISPLAY##*/}"
 pidfile="$state/waybar.pid"
 pid=
@@ -17,7 +27,21 @@ if [ -r "$pidfile" ]; then
     esac
 fi
 [ -n "$pid" ] || pid=$(pgrep -x waybar 2>/dev/null | head -n1 || :)
-if [ -n "$pid" ] && kill -USR2 "$pid" 2>/dev/null; then
-    exit 0
+restart() { exec "$HOME/.local/bin/bar-aplicar"; }
+[ -n "$pid" ] || restart
+grep -q '"reload_style_on_change"[[:space:]]*:[[:space:]]*true' "$cfg" 2>/dev/null || restart
+ver=$(waybar --version 2>/dev/null | sed -n 's/^Waybar v\([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p')
+if [ -n "$ver" ]; then
+    set -- $ver
+    if [ "$1" -eq 0 ] && [ "$2" -lt 10 ]; then restart; fi
 fi
-exec "$HOME/.local/bin/bar-aplicar"
+want_cwd=$(cd "$cfgb/$mode" 2>/dev/null && pwd -P) || want_cwd=
+proc_cwd=$(readlink "/proc/$pid/cwd" 2>/dev/null || :)
+[ -z "$proc_cwd" ] || [ "$proc_cwd" = "$want_cwd" ] || restart
+
+tmp=$(mktemp "$style.XXXXXX") || exit 1
+trap 'rm -f "$tmp"' EXIT
+cat "$style" > "$tmp" || exit 1
+mv -f "$tmp" "$style" || exit 1
+trap - EXIT HUP INT TERM
+

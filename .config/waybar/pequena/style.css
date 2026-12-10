@@ -3,11 +3,8 @@
 window#waybar.pequena .modules-center {
     background-color: @wal_bg;
     border: 2px solid @wal_border;
-    /* Segunda línea concéntrica, sin redondear esquinas. */
-    box-shadow: inset 0 0 0 1px @wal_border,
-                inset 0 0 0 3px @wal_bg,
-                inset 0 0 0 4px @wal_border;
 }
 .modules-center label {
     padding: 0 4px;
 }
+

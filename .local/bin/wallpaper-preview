@@ -31,3 +31,4 @@ fi
 
 [ -s "$thumb" ] || thumb=$img
 exec chafa -f sixel -s "${FZF_PREVIEW_COLUMNS:-80}x${FZF_PREVIEW_LINES:-24}" "$thumb"
+

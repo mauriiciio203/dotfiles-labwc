@@ -25,3 +25,4 @@ menu.items.active.bg.color: {color4}
 menu.items.active.text.color: {color0}
 menu.separator.width: 1
 menu.separator.color: {color4}
+

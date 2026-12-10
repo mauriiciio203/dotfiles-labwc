@@ -32,3 +32,4 @@ void main()
     fragColor.g = fg_color.y * y * bar_r;
     fragColor.b = fg_color.z * y * bar_r;
 }
+
