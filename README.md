@@ -25,8 +25,6 @@ Debian/Ubuntu, Fedora, Void, openSUSE y sistemas BSD, con un único instalador.
 
 Desde el repositorio:
 
-```sh
-sh install.sh
 ```
 
 Desde `curl` (el script se descarga y se autoejecuta):
